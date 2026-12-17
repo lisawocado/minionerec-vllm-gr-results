@@ -37,9 +37,9 @@ other run.
 
 ## Get and verify the files
 
-The large files (`predictions.json` and `reference.json`) are only in the release zip; this
-repository holds everything else. Download `minionerec-vllm-gr-results-2026-12-17.zip` from the
-release, then:
+The large files (`predictions.json` and `reference.json`) are only in
+`minionerec-vllm-gr-results-2026-12-17.zip`, which holds every file; the rest of this repository is
+the same files unpacked. Download the zip, then:
 
 ```bash
 unzip minionerec-vllm-gr-results-2026-12-17.zip
