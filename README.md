@@ -1,0 +1,61 @@
+# MiniOneRec on vLLM-GR: accuracy run of December 17, 2026
+
+These are the result files of one run of the MiniOneRec recipe for
+[vLLM-GR](https://github.com/vllm-project/vllm-gr) (`benchmarks/minionerec/`) on the full Amazon
+Reviews 2018 test splits, plus the nightly accuracy test on an L4 the same day. They back the
+numbers in the MiniOneRec benchmark pull request and RFC for vLLM-GR. Nothing here comes from any
+other run.
+
+## Setup
+
+- Hardware: one NVIDIA A100-SXM4-40GB on Google Colab, driver 580.82.07, CUDA 13.0
+  (`environment/nvidia_smi.txt`).
+- vLLM-GR: commit `87584080`, a build of the pull request, vLLM 0.34.0, torch 2.14.0+cu130,
+  Transformers 5.22.2 (`environment/pip_freeze_venv_gr.txt`). The pull request's head differs
+  from this commit only in documentation and one code comment.
+- Reference: MiniOneRec's own `evaluate.py`, unmodified, at `AkaliKong/MiniOneRec@0cbd94de`, in
+  its own environment (`environment/pip_freeze_venv_ref.txt`), with batch size 8, 50 beams and
+  length penalty 0.0.
+- Checkpoints: `kkknight/MiniOneRec` at revision `365a03fc`; the SHA-256 of each
+  `model.safetensors` is in `<split>/prepare.json`.
+- Both sides receive the same prompt token IDs on every row (prompt digest in `prepare.json`).
+
+## Files, per split (`Office_Products`, `Industrial_and_Scientific`)
+
+| Path | What it is |
+| --- | --- |
+| `prepare.json` | Pins, catalog counts, token window, input and weight digests |
+| `reference/reference.json` | `evaluate.py` output, 50 SIDs per row |
+| `full/` | vLLM-GR with CUDA graphs (replay observed): `predictions.json`, `report.md` and `report.json` (every K, paired 95% intervals, verdict), `run_meta.json` (engine settings, versions, replay counters) |
+| `eager/` | The same inputs with `--enforce-eager` |
+| `qwen2/` | The same as `full/`, with the separate Qwen2 table-precision change for vLLM-GR applied (commit `63a744f2`: `87584080` plus that change's `vllm_gr/` diff, unchanged) |
+| `timing.json` | Wall time of each whole command, model load included |
+| `ci_gate/` | The nightly accuracy test's result on this GPU (`gate.json`); its predictions are byte-identical to `full/predictions.json` and are not repeated |
+| `ci_gate_l4/` | The same test on one NVIDIA L4 (Colab, driver 580.82.07), commit `40d277b0` (same code as `87584080`; only the model page differs), run the same day |
+
+`analysis.json` compares the runs: eager vs graphs, and the Qwen2 change vs both.
+
+## Get and verify the files
+
+The large files (`predictions.json` and `reference.json`) are only in the release zip; this
+repository holds everything else. Download `minionerec-vllm-gr-results-2026-12-17.zip` from the
+release, then:
+
+```bash
+unzip minionerec-vllm-gr-results-2026-12-17.zip
+cd minionerec-vllm-gr-results-2026-12-17
+sha256sum -c SHA256SUMS
+```
+
+## Result in brief
+
+vLLM-GR minus `evaluate.py`, in percentage points, with paired bootstrap 95% intervals
+(10,000 resamples):
+
+| Split | Rows | HR@10 | NDCG@10 |
+| --- | --- | --- | --- |
+| Office | 4,866 | +0.92 [+0.37, +1.48] | +0.54 [+0.25, +0.83] |
+| Industrial | 4,533 | +0.09 [-0.40, +0.57] | -0.09 [-0.34, +0.16] |
+
+The verdict "no worse than `evaluate.py` at K=10 by more than 0.5 points" holds on both
+splits. Every K is in each `full/report.md`.

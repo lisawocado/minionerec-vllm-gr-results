@@ -1,0 +1,30 @@
+{
+  "category": "Office_Products",
+  "minionerec_commit": "0cbd94de9ea58c59a6b05d4d1dbda7edf8d5b3b1",
+  "hf_revision": "365a03fc6601ed36abd69cc9a0a59025a3d31cdc",
+  "checkpoint_dir": "/content/prd2-rf/wd/hf/Office_ckpt",
+  "rows": 4866,
+  "window": [
+    151665,
+    152264
+  ],
+  "use_cache_patched": true,
+  "catalog": {
+    "info_file": "/content/prd2-rf/wd/MiniOneRec/data/Amazon/info/Office_Products_5_2016-10-2018-11.txt",
+    "info_sha256": "7e8bae0a051a377713364b9e669590f86feb869fc269157c64b2189c0f4bcfa4",
+    "items": 3459,
+    "unique_sids": 3444,
+    "shared_sids": 15,
+    "items_on_shared_sids": 30,
+    "distinct_a": 88,
+    "distinct_b": 256,
+    "distinct_c": 256,
+    "triples_written": 3444
+  },
+  "digests": {
+    "artifact": "sha256:06ad48a37616ea8ab926ac5e691de780bcc9993d312c25ae7d8fe4c00f35b29d",
+    "tokenizer": "sha256:f942ca3990212c6cdd68b657bf7950dadc4bf421960a429c12bccdee63bfc1ab",
+    "prompts": "sha256:1145c082f87336a20968b65beb5bc70f88ba779aa5a311b7f5f17222c388db63",
+    "weights": "sha256:69cddd1c19244e6925fcdc073fb54622f1367f749e193949f9456592f6d437fd"
+  }
+}
