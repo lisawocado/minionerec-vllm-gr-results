@@ -1,0 +1,10 @@
+{"step": "env_gate", "event": "start", "time": "2026-12-22T02:57:06Z"}
+{"step": "env_gate", "event": "end", "rc": 0, "seconds": 0.3, "time": "2026-12-22T02:57:07Z"}
+{"step": "install_vllm_gr", "event": "start", "time": "2026-12-22T02:57:07Z"}
+{"step": "install_vllm_gr", "event": "end", "rc": 0, "seconds": 59.5, "time": "2026-12-22T02:58:06Z"}
+{"step": "inputs", "event": "start", "time": "2026-12-22T02:58:06Z"}
+{"step": "inputs", "event": "end", "rc": 0, "seconds": 5.1, "time": "2026-12-22T02:58:11Z"}
+{"step": "ci_gate", "event": "start", "time": "2026-12-22T02:58:11Z"}
+{"step": "ci_gate", "event": "end", "rc": 0, "seconds": 438.0, "time": "2026-12-22T03:05:29Z"}
+{"step": "collect", "event": "start", "time": "2026-12-22T03:05:29Z"}
+{"step": "collect", "event": "end", "rc": 0, "seconds": 0.3, "time": "2026-12-22T03:05:30Z"}

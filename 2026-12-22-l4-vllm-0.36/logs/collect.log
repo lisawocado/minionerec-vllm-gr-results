@@ -1,0 +1,10 @@
+
+$ python3 -m uv pip freeze --python /home/ray/prd2-l4/venv-gr/bin/python > /home/ray/prd2-l4-runs/pip_freeze_venv_gr.txt
+Using Python 3.12.16 environment at: venv-gr
+-- exit 0
+
+$ git -C /home/ray/prd2-l4/vllm-gr status --porcelain --untracked-files=no > /home/ray/prd2-l4-runs/vllm_gr_status.txt
+-- exit 0
+
+$ nvidia-smi > /home/ray/prd2-l4-runs/nvidia_smi.txt
+-- exit 0

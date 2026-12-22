@@ -10,6 +10,9 @@ A later recheck on vLLM 0.36.0rc0 (December 21, 2026), after vLLM-GR main moved 
 is in [`2026-12-21-vllm-0.36/`](2026-12-21-vllm-0.36/README.md). It compares against the
 `evaluate.py` output in this top folder.
 
+The nightly accuracy test on an NVIDIA L4 with vLLM 0.36.0rc0 (December 22, 2026) is in
+[`2026-12-22-l4-vllm-0.36/`](2026-12-22-l4-vllm-0.36/README.md).
+
 ## Setup
 
 - Hardware: one NVIDIA A100-SXM4-40GB on Google Colab, driver 580.82.07, CUDA 13.0

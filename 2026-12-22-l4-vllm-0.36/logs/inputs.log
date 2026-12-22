@@ -1,0 +1,7 @@
+
+$ mkdir -p /home/ray/prd2-l4/wd && test -d /home/ray/prd2-l4/wd/MiniOneRec/.git || { cd /home/ray/prd2-l4/vllm-gr && U=$(/home/ray/prd2-l4/venv-gr/bin/python -c 'from benchmarks.minionerec import upstream as u; print(u.MINIONEREC_URL, u.MINIONEREC_COMMIT)') && set -- $U && git clone -q "$1" /home/ray/prd2-l4/wd/MiniOneRec && git -C /home/ray/prd2-l4/wd/MiniOneRec checkout -q "$2"; }
+-- exit 0
+
+$ git -C /home/ray/prd2-l4/wd/MiniOneRec rev-parse HEAD | tee /home/ray/prd2-l4-runs/minionerec_head.txt
+0cbd94de9ea58c59a6b05d4d1dbda7edf8d5b3b1
+-- exit 0
