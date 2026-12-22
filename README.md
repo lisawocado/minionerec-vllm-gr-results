@@ -23,6 +23,9 @@ predictions, is in [`2026-12-22-l4-http/`](2026-12-22-l4-http/README.md).
 The recipe over gRPC on an NVIDIA L4 with vLLM 0.36.0rc0 (December 22, 2026), with per-row
 predictions and scores, is in [`2026-12-22-l4-grpc/`](2026-12-22-l4-grpc/README.md).
 
+The recipe with the items each user has already seen excluded, on an NVIDIA L4 with vLLM 0.36.0rc0
+(December 22, 2026), is in [`2026-12-22-l4-exclude-seen/`](2026-12-22-l4-exclude-seen/README.md).
+
 ## Setup
 
 - Hardware: one NVIDIA A100-SXM4-40GB on Google Colab, driver 580.82.07, CUDA 13.0

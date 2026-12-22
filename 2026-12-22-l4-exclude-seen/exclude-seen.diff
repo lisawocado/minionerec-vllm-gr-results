@@ -1,0 +1,202 @@
+diff --git a/benchmarks/minionerec/README.md b/benchmarks/minionerec/README.md
+index b68a4724..e13f3638 100644
+--- a/benchmarks/minionerec/README.md
++++ b/benchmarks/minionerec/README.md
+@@ -157,7 +157,8 @@ compute capability 8.0 or higher. It owns every engine setting. Flags: `--work`
+ 1 to 8); `--enforce-eager`; `--max-model-len` (default 1024); `--gpu-memory-utilization`
+ (default 0.8); `--constraint-mode` (`table`, the default, or `none` for the
+ [unconstrained baseline](#unconstrained-baseline), which sets `gr.constraint_mode: none`,
+-drops `gr.constraint_table` and changes no other setting).
++drops `gr.constraint_table` and changes no other setting); `--exclude-seen`
++([unseen items](#unseen-items)).
+ 
+ It writes `predictions.json` and `run_meta.json`. In `predictions.json`, `output` and
+ `predict` are as in MiniOneRec's `evaluate.py` output, and each row also has `row`, `ids`,
+@@ -360,6 +361,13 @@ and with the seen SIDs removed, at every K that the shortest list left can fill.
+   because the margin was set for the full split.
+ - A SID counts as seen when any item that shares it is in the history.
+ 
++To keep the seen SIDs out of the Beam search itself, add `--exclude-seen "$WORKDIR/MiniOneRec"`
++to `run.py`. It sends each row's history as
++[`excluded_sids`](../../docs/configuration/constraint_tables.md#excluding-sids-per-prompt), so
++a row still returns up to 50 beams. The exclusion acts on the last SID token and leaves the
++other scores as they are, so the ranking is the one above with more beams at its end. It needs
++a local engine and the Constraint Table; the gRPC API does not carry the field.
++
+ ## Why the rankings differ
+ 
+ The two runs score beams by different rules. The Constraint Table backend normalizes
+diff --git a/benchmarks/minionerec/run.py b/benchmarks/minionerec/run.py
+index c07264e3..70cf92bf 100644
+--- a/benchmarks/minionerec/run.py
++++ b/benchmarks/minionerec/run.py
+@@ -8,7 +8,8 @@ by score; ``predictions.json`` has the shape of MiniOneRec's ``evaluate.py`` out
+ follow the Constraint Table unless ``--constraint-mode none`` runs them without it, the
+ unconstrained baseline that ``native_beam.py`` runs on vLLM's own Beam search. ``--url``
+ sends the same batches to a ``vllm serve --gr`` started from ``--write-server-config``,
+-over gRPC when it starts with ``grpc://`` and over HTTP otherwise.
++over gRPC when it starts with ``grpc://`` and over HTTP otherwise. ``--exclude-seen`` keeps
++the SIDs of each row's own history out of its beams, with per-request ``excluded_sids``.
+ 
+     python -m benchmarks.minionerec.run --work W --out-dir O [--constraint-mode none]
+ """
+@@ -25,6 +26,7 @@ import torch
+ import yaml
+ 
+ from benchmarks.baseline import write_json
++from benchmarks.minionerec import upstream
+ from benchmarks.minionerec.common import (
+     BEAM_WIDTH,
+     DECODE_STEPS,
+@@ -202,9 +204,19 @@ def main(argv: Sequence[str] | None = None) -> int:
+         "--url",
+         help="run on the server at http://HOST:PORT or grpc://HOST:PORT, not on a local engine",
+     )
++    p.add_argument(
++        "--exclude-seen",
++        type=Path,
++        metavar="MINIONEREC_DIR",
++        help="keep the SIDs in each row's history, read from this checkout, out of its beams",
++    )
+     args = p.parse_args(argv)
+     if args.limit is not None and args.limit < 1:
+         p.error("--limit must be at least 1")
++    if args.exclude_seen and (
++        args.url or args.write_server_config or args.constraint_mode != "table"
++    ):
++        p.error("--exclude-seen needs a local engine and the Constraint Table")
+     args.out_dir.mkdir(parents=True, exist_ok=True)  # fail before any GPU time
+     started = utc_now()
+ 
+@@ -226,6 +238,8 @@ def main(argv: Sequence[str] | None = None) -> int:
+         enforce_eager=args.enforce_eager,
+         constraint_mode=args.constraint_mode,
+     )
++    if args.exclude_seen:
++        gr["enable_sid_exclusions"] = True
+     kw = engine_kwargs(
+         work / "model",
+         gr,
+@@ -254,6 +268,13 @@ def main(argv: Sequence[str] | None = None) -> int:
+     vllm_gr_dir = str(Path(vllm_gr.__file__).resolve().parent)
+ 
+     tokenizer = AutoTokenizer.from_pretrained(str(work / "model"))
++    options: list[dict[str, Any]] = [{} for _ in batches]
++    if args.exclude_seen:
++        upstream.check_checkout(args.exclude_seen)
++        ids = {"".join(sid): tokenizer.convert_tokens_to_ids(sid) for sid in catalog}
++        test_csv = upstream.eval_csv_path(args.exclude_seen, prepared["category"])
++        seen = [[ids[sid] for sid in row.history] for row in upstream.read_test_rows(test_csv)]
++        options = [{"excluded_sids": [seen[r] for r in batch]} for batch in batches]
+     records: list[dict] = []
+     batch_ms: list[float] = []
+     t0 = time.perf_counter()
+@@ -264,14 +285,15 @@ def main(argv: Sequence[str] | None = None) -> int:
+             [tokens_input(list(prompts[r]), cache_salt=f"warmup{r}") for r in batches[0]],
+             params,
+             output_mode="full",
++            **options[0],
+         )
+         warmup_s = time.perf_counter() - t1
+         counters_before = graph_counters(llm)
+         t_loop = time.perf_counter()
+-        for batch in batches:
++        for batch, option in zip(batches, options, strict=True):
+             reqs = [tokens_input(list(prompts[r]), cache_salt=f"row{r}") for r in batch]
+             tb = time.perf_counter()
+-            outs = llm.beam_search(reqs, params, output_mode="full")
++            outs = llm.beam_search(reqs, params, output_mode="full", **option)
+             batch_ms.append((time.perf_counter() - tb) * 1000)
+             for r, out in zip(batch, outs, strict=True):
+                 records.append(
+diff --git a/tests/benchmarks/minionerec/test_run.py b/tests/benchmarks/minionerec/test_run.py
+index ab5b7fc7..707c3202 100644
+--- a/tests/benchmarks/minionerec/test_run.py
++++ b/tests/benchmarks/minionerec/test_run.py
+@@ -8,7 +8,7 @@ from typing import Any
+ 
+ import pytest
+ 
+-from benchmarks.minionerec import common, run
++from benchmarks.minionerec import common, run, upstream
+ from vllm_gr.sampling_params import BeamSearchParams
+ 
+ pytestmark = [pytest.mark.cpu_test, pytest.mark.l1]
+@@ -23,6 +23,9 @@ class FakeTokenizer:
+     def convert_ids_to_tokens(self, ids: list[int]) -> list[str]:
+         return [VOCAB[i] for i in ids]
+ 
++    def convert_tokens_to_ids(self, tokens: list[str]) -> list[int]:
++        return [{token: i for i, token in VOCAB.items()}[token] for token in tokens]
++
+ 
+ class FakeEngine:
+     """Stands in for ``GRLLM``: every prompt gets 50 beams, the target first."""
+@@ -32,6 +35,7 @@ class FakeEngine:
+     def __init__(self, **kwargs: Any) -> None:
+         self.kwargs = kwargs
+         self.calls: list[list[str]] = []
++        self.options: list[dict[str, Any]] = []
+         self.dispatches = 0
+         FakeEngine.instances.append(self)
+ 
+@@ -45,8 +49,11 @@ class FakeEngine:
+     def __exit__(self, *exc: object) -> None:
+         return None
+ 
+-    def beam_search(self, reqs: list[Any], params: Any, output_mode: str) -> list[SimpleNamespace]:
++    def beam_search(
++        self, reqs: list[Any], params: Any, output_mode: str, **options: Any
++    ) -> list[SimpleNamespace]:
+         assert output_mode == "full" and params.max_tokens == 3
++        self.options.append(options)
+         self.calls.append([r["cache_salt"] for r in reqs])
+         self.dispatches += 2
+         tails = [[10, 11, 12]] + [[13, 14, 15]] * 49
+@@ -221,6 +228,46 @@ def test_main_constraint_mode_none_runs_without_the_table(
+     assert json.loads((out / "predictions.json").read_text())[0]["invalid"] == 49
+ 
+ 
++def write_histories(root: Path, histories: list[list[str]]) -> None:
++    path = upstream.eval_csv_path(root, "Office_Products")
++    path.parent.mkdir(parents=True)
++    lines = [f'{TARGET},"{history}"' for history in histories]
++    path.write_text("\n".join(["item_sid,history_item_sid", *lines, ""]))
++
++
++def test_main_exclude_seen_sends_each_row_its_own_history(
++    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
++) -> None:
++    engine = install_fakes(monkeypatch)
++    monkeypatch.setattr(upstream, "check_checkout", lambda path: None)
++    work, out = make_work(tmp_path, 3), tmp_path / "out"
++    catalog = [["<a_1>", "<b_2>", "<c_3>"], ["<a_9>", "<b_9>", "<c_9>"]]
++    (work / "catalog" / "catalog.json").write_text(json.dumps(catalog))
++    write_histories(tmp_path, [[TARGET, OTHER], [], [OTHER]])
++    flags = ["--work", str(work), "--out-dir", str(out), "--batch-size", "2"]
++    run.main([*flags, "--exclude-seen", str(tmp_path)])
++    run.main(flags)
++    excluding, plain = engine.instances
++    target, other = [10, 11, 12], [13, 14, 15]
++    first = {"excluded_sids": [[target, other], []]}
++    assert excluding.options == [first, first, {"excluded_sids": [[other]]}]  # warm-up first
++    assert excluding.kwargs["gr"]["enable_sid_exclusions"] is True
++    assert plain.options == [{}, {}, {}]
++    assert "enable_sid_exclusions" not in plain.kwargs["gr"]
++
++
++@pytest.mark.parametrize(
++    "other", [["--constraint-mode", "none"], ["--url", "grpc://h:1"], ["--write-server-config"]]
++)  # type: ignore[misc]
++def test_exclude_seen_needs_the_table_on_a_local_engine(
++    tmp_path: Path, capsys: pytest.CaptureFixture[str], other: list[str]
++) -> None:
++    flags = ["--work", str(tmp_path), "--out-dir", str(tmp_path / "out"), *other]
++    with pytest.raises(SystemExit):
++        run.main([*flags, "--exclude-seen", str(tmp_path)])
++    assert "--exclude-seen needs a local engine and the Constraint Table" in capsys.readouterr().err
++
++
+ def test_row_record_ranks_beams_by_score_keeping_engine_order_on_ties() -> None:
+     tails = [[13, 14, 15], [10, 11, 12], [13, 14, 15], [10, 11, 12]]
+     scores = [-3.0, -1.0, -1.0, float("nan")]
