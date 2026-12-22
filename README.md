@@ -3,8 +3,12 @@
 These are the result files of one run of the MiniOneRec recipe for
 [vLLM-GR](https://github.com/vllm-project/vllm-gr) (`benchmarks/minionerec/`) on the full Amazon
 Reviews 2018 test splits, plus the nightly accuracy test on an L4 the same day. They back the
-numbers in the MiniOneRec benchmark pull request and RFC for vLLM-GR. Nothing here comes from any
-other run.
+numbers in the MiniOneRec benchmark pull request and RFC for vLLM-GR. The files in this top folder
+come from that run alone.
+
+A later recheck on vLLM 0.36.0rc0 (December 21, 2026), after vLLM-GR main moved to that version,
+is in [`2026-12-21-vllm-0.36/`](2026-12-21-vllm-0.36/README.md). It compares against the
+`evaluate.py` output in this top folder.
 
 ## Setup
 

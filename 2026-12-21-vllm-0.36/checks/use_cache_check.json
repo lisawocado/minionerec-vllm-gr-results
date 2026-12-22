@@ -1,0 +1,5 @@
+{
+ "config_use_cache": null,
+ "loads": false,
+ "error": "StrictDataclassFieldValidationError: Validation error for field 'use_cache':\n    TypeError: Field 'use_cache' expected bool, got NoneType (value: None)"
+}

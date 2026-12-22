@@ -1,0 +1,67 @@
++ SRC=/content/prd2-rc/vllm-gr
++ WT=/content/prd2-extra
++ PY=/content/prd2-rc/venv-gr/bin/python
++ SEL='tests/platforms/test_builtin_integrations.py tests/v1/worker/test_streaming_constrained_head.py tests/platforms/test_runtime_boundaries.py'
++ git -C /content/prd2-rc/vllm-gr worktree remove --force /content/prd2-extra
++ rm -rf /content/prd2-extra
++ git -C /content/prd2-rc/vllm-gr worktree add -q --detach /content/prd2-extra 3896165d
++ cd /content/prd2-extra
++ git rev-parse HEAD
+3896165df5362deca195187a98f6cfb13056cdea
++ sha256sum <download>/qwen2-fix.patch
+c64357226b68a233d1761f1bcbe32ef51db5ae1c549e84e4dea0a88823d768ad  <download>/qwen2-fix.patch
++ /content/prd2-rc/venv-gr/bin/python -c 'import vllm_gr, vllm; print(vllm_gr.__file__, vllm.__version__)'
+/content/prd2-extra/vllm_gr/__init__.py 0.36.0rc0
++ /content/prd2-rc/venv-gr/bin/python -m pytest -q --strict-test-levels -p no:cacheprovider tests/platforms/test_builtin_integrations.py tests/v1/worker/test_streaming_constrained_head.py tests/platforms/test_runtime_boundaries.py
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: /content/prd2-extra
+configfile: pyproject.toml
+plugins: huggingface_hub-2.8.0, cov-7.1.0, asyncio-1.5.0, timeout-2.4.0, xdist-3.9.0, anyio-4.16.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+timeout: 250.0s
+timeout method: signal
+timeout func_only: False
+collected 58 items
+
+tests/platforms/test_builtin_integrations.py ........................... [ 46%]
+.............                                                            [ 68%]
+tests/v1/worker/test_streaming_constrained_head.py ...............       [ 94%]
+tests/platforms/test_runtime_boundaries.py ...                           [100%]
+
+============================= 58 passed in 12.88s ==============================
++ echo MAIN_RC=0
+MAIN_RC=0
++ git apply --index <download>/qwen2-fix.patch
++ git write-tree
+67435ae596c577d3cbd879d307cafc1ef6422633
++ git diff --cached --stat
+ tests/platforms/test_builtin_integrations.py       | 5 ++++-
+ tests/v1/worker/test_streaming_constrained_head.py | 1 +
+ vllm_gr/models/__init__.py                         | 4 +++-
+ vllm_gr/platforms/cuda_family.py                   | 5 ++++-
+ 4 files changed, 12 insertions(+), 3 deletions(-)
++ /content/prd2-rc/venv-gr/bin/python -m pytest -q --strict-test-levels -p no:cacheprovider tests/platforms/test_builtin_integrations.py tests/v1/worker/test_streaming_constrained_head.py tests/platforms/test_runtime_boundaries.py
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: /content/prd2-extra
+configfile: pyproject.toml
+plugins: huggingface_hub-2.8.0, cov-7.1.0, asyncio-1.5.0, timeout-2.4.0, xdist-3.9.0, anyio-4.16.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+timeout: 250.0s
+timeout method: signal
+timeout func_only: False
+collected 62 items
+
+tests/platforms/test_builtin_integrations.py ........................... [ 43%]
+.................                                                        [ 70%]
+tests/v1/worker/test_streaming_constrained_head.py ...............       [ 95%]
+tests/platforms/test_runtime_boundaries.py ...                           [100%]
+
+============================= 62 passed in 12.67s ==============================
++ echo FIX_RC=0
+FIX_RC=0
++ cd /content
++ git -C /content/prd2-rc/vllm-gr worktree remove --force /content/prd2-extra
++ echo EXTRA_DONE
+EXTRA_DONE

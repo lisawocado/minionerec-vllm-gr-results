@@ -1,0 +1,1381 @@
+
+$ git -C /content/prd2-rc/vllm-gr checkout -q 58d71621bef6b44a0b7aac50f1629330525fc200 && test -z "$(git -C /content/prd2-rc/vllm-gr status --porcelain --untracked-files=no)" && git -C /content/prd2-rc/vllm-gr rev-parse HEAD
+58d71621bef6b44a0b7aac50f1629330525fc200
+-- exit 0
+
+$ cd /content/prd2-rc/vllm-gr && { /content/prd2-rc/venv-gr/bin/python -m pytest -q --strict-test-levels -p no:cacheprovider tests/benchmarks/minionerec tests/e2e/test_minionerec_accuracy_gate.py tests/buildkite; echo $? > /content/prd2-rc-runs/unit_rc.txt; }
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: /content/prd2-rc/vllm-gr
+configfile: pyproject.toml
+plugins: huggingface_hub-2.8.0, cov-7.1.0, asyncio-1.5.0, timeout-2.4.0, xdist-3.9.0, anyio-4.16.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+timeout: 250.0s
+timeout method: signal
+timeout func_only: False
+collected 280 items
+
+tests/benchmarks/minionerec/test_check_prompts.py ...                    [  1%]
+tests/benchmarks/minionerec/test_compare.py ...............              [  6%]
+tests/benchmarks/minionerec/test_convert_catalog.py ..                   [  7%]
+tests/benchmarks/minionerec/test_prepare.py .......                      [  9%]
+tests/benchmarks/minionerec/test_prompts.py ....                         [ 11%]
+tests/benchmarks/minionerec/test_ranking_metrics.py .......              [ 13%]
+tests/benchmarks/minionerec/test_run.py ..........                       [ 17%]
+tests/benchmarks/minionerec/test_upstream.py ..............              [ 22%]
+tests/e2e/test_minionerec_accuracy_gate.py ..........                    [ 25%]
+tests/buildkite/test_buildkite_docs_only.py ............................ [ 35%]
+.....                                                                    [ 37%]
+tests/buildkite/test_buildkite_hardware.py .........                     [ 40%]
+tests/buildkite/test_buildkite_pipelines.py ......                       [ 42%]
+tests/buildkite/test_buildkite_schema.py .............                   [ 47%]
+tests/buildkite/test_comment_job.py .............................        [ 57%]
+tests/buildkite/test_cpu_monitor.py ................................s... [ 70%]
+..............                                                           [ 75%]
+tests/buildkite/test_cuda_ci_image.py ........                           [ 78%]
+tests/buildkite/test_l1_parity.py .................                      [ 84%]
+tests/buildkite/test_ready_e2e.py ...................................... [ 98%]
+.....                                                                    [100%]
+
+======================= 279 passed, 1 skipped in 31.04s ========================
+-- exit 0
+
+$ git -C /content/prd2-rc/vllm-gr checkout -q rf/qwen2-check-036 && test -z "$(git -C /content/prd2-rc/vllm-gr status --porcelain --untracked-files=no)" && git -C /content/prd2-rc/vllm-gr rev-parse HEAD
+afbb4a99676f736c4809626502b9cfc947e75ff4
+-- exit 0
+
+$ cd /content/prd2-rc/vllm-gr && { /content/prd2-rc/venv-gr/bin/python -m pytest -q --strict-test-levels -p no:cacheprovider tests/platforms/test_builtin_integrations.py tests/v1/worker/test_streaming_constrained_head.py tests/platforms/test_runtime_boundaries.py; echo $? > /content/prd2-rc-runs/qwen2_unit_rc.txt; }
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: /content/prd2-rc/vllm-gr
+configfile: pyproject.toml
+plugins: huggingface_hub-2.8.0, cov-7.1.0, asyncio-1.5.0, timeout-2.4.0, xdist-3.9.0, anyio-4.16.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+timeout: 250.0s
+timeout method: signal
+timeout func_only: False
+collected 62 items
+
+tests/platforms/test_builtin_integrations.py ..FFFF.FFFFFFF.FF.......... [ 43%]
+.................                                                        [ 70%]
+tests/v1/worker/test_streaming_constrained_head.py ...............       [ 95%]
+tests/platforms/test_runtime_boundaries.py ...                           [100%]
+
+=================================== FAILURES ===================================
+________________ test_cuda_prefill_cache_allocation[full-multi] ________________
+
+batch_sizes = (4,), max_num_seqs = 4, active_limit = None
+prefill_enabled = True, mode = <CUDAGraphMode.FULL: 2>, backend = 'CUSTOM'
+extensible = False
+
+    @pytest.mark.l1  # type: ignore[misc]
+    @pytest.mark.parametrize(  # type: ignore[misc]
+        (
+            "batch_sizes",
+            "max_num_seqs",
+            "active_limit",
+            "prefill_enabled",
+            "mode",
+            "backend",
+            "extensible",
+        ),
+        [
+            pytest.param((4,), 4, None, True, CUDAGraphMode.FULL, "CUSTOM", False, id="full-multi"),
+            pytest.param((1,), 4, None, True, CUDAGraphMode.FULL, "CUSTOM", True, id="full-single"),
+            pytest.param(
+                (4,), 4, None, False, CUDAGraphMode.FULL, "CUSTOM", True, id="prefill-disabled"
+            ),
+            pytest.param((4,), 4, None, True, CUDAGraphMode.PIECEWISE, "CUSTOM", True, id="piecewise"),
+            pytest.param((4,), 4, None, True, CUDAGraphMode.FULL, None, True, id="native-attention"),
+            pytest.param(
+                (1, 2, 4), 1, None, True, CUDAGraphMode.FULL, "CUSTOM", True, id="capacity-one"
+            ),
+            pytest.param(
+                (1, 2, 4), 8, 1, True, CUDAGraphMode.FULL, "CUSTOM", True, id="active-limit-one"
+            ),
+            pytest.param(
+                (4,), 2, None, True, CUDAGraphMode.FULL, "CUSTOM", True, id="case-over-capacity"
+            ),
+            pytest.param(
+                (1, 2, 4), 2, None, True, CUDAGraphMode.FULL, "CUSTOM", False, id="case-at-capacity"
+            ),
+        ],
+    )
+    def test_cuda_prefill_cache_allocation(
+        batch_sizes: tuple[int, ...],
+        max_num_seqs: int,
+        active_limit: int | None,
+        prefill_enabled: bool,
+        mode: CUDAGraphMode,
+        backend: str | None,
+        extensible: bool,
+    ) -> None:
+        config = SimpleNamespace(
+            additional_config={},
+            cache_config=SimpleNamespace(enable_extensible_kv_cache=True),
+            compilation_config=SimpleNamespace(mode=CompilationMode.NONE, cudagraph_mode=mode),
+            model_config=SimpleNamespace(enforce_eager=False),
+            scheduler_config=SimpleNamespace(
+                max_num_seqs=max_num_seqs, max_num_active_seqs=active_limit
+            ),
+        )
+        GRConfig(
+            beam_max_width=128,
+            attention_backend=GRAttentionBackend(backend) if backend is not None else None,
+            deployment=DeploymentOptions(
+                beam_batch_sizes=batch_sizes,
+                prefill_graph_enabled=prefill_enabled,
+            ),
+        ).write_to_vllm_config(config)
+    
+>       cuda.check_and_update_gr_config(config)
+
+tests/platforms/test_builtin_integrations.py:106: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+vllm_gr/platforms/cuda/platform.py:35: in check_and_update_gr_config
+    cuda_family.check_and_update_gr_config(config, "CUDA")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+config = namespace(additional_config={'vllm_gr': {'gr': {'beam_graph_enabled': True, 'beam_max_width': 128, 'max_decode_steps':...ds=60), enable_radix_topk=False, user_kv=UserKVConfig(enabled=False, namespace=None, max_users=None, max_blocks=None)))
+platform_name = 'CUDA'
+
+    def check_and_update_gr_config(config: VllmConfig, platform_name: str = "CUDA") -> None:
+        """Validate and finalize GR settings that CUDA-placement platforms share."""
+        from vllm_gr.config import ConstraintMode, GRAttentionBackend, GRConfig
+        from vllm_gr.models import model_features
+        from vllm_gr.v1.beam.admission import beam_execution_batch_limit
+    
+        gr = GRConfig.from_vllm_config(config)
+        if gr.npu_decode_execution == "xllm":
+            raise ValueError(f"{platform_name} does not support npu_decode_execution='xllm'")
+        if gr.beam_sid_stage_vocab:
+            raise ValueError("beam.sid_stage_vocab requires the Ascend NPU backend")
+        if gr.beam_max_width is None or gr.attention_backend is not GRAttentionBackend.CUSTOM:
+            return
+        compilation = config.compilation_config
+        model = config.model_config
+>       features = model_features(model.hf_text_config.model_type)
+                                  ^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'types.SimpleNamespace' object has no attribute 'hf_text_config'
+
+vllm_gr/platforms/cuda_family.py:46: AttributeError
+_______________ test_cuda_prefill_cache_allocation[full-single] ________________
+
+batch_sizes = (1,), max_num_seqs = 4, active_limit = None
+prefill_enabled = True, mode = <CUDAGraphMode.FULL: 2>, backend = 'CUSTOM'
+extensible = True
+
+    @pytest.mark.l1  # type: ignore[misc]
+    @pytest.mark.parametrize(  # type: ignore[misc]
+        (
+            "batch_sizes",
+            "max_num_seqs",
+            "active_limit",
+            "prefill_enabled",
+            "mode",
+            "backend",
+            "extensible",
+        ),
+        [
+            pytest.param((4,), 4, None, True, CUDAGraphMode.FULL, "CUSTOM", False, id="full-multi"),
+            pytest.param((1,), 4, None, True, CUDAGraphMode.FULL, "CUSTOM", True, id="full-single"),
+            pytest.param(
+                (4,), 4, None, False, CUDAGraphMode.FULL, "CUSTOM", True, id="prefill-disabled"
+            ),
+            pytest.param((4,), 4, None, True, CUDAGraphMode.PIECEWISE, "CUSTOM", True, id="piecewise"),
+            pytest.param((4,), 4, None, True, CUDAGraphMode.FULL, None, True, id="native-attention"),
+            pytest.param(
+                (1, 2, 4), 1, None, True, CUDAGraphMode.FULL, "CUSTOM", True, id="capacity-one"
+            ),
+            pytest.param(
+                (1, 2, 4), 8, 1, True, CUDAGraphMode.FULL, "CUSTOM", True, id="active-limit-one"
+            ),
+            pytest.param(
+                (4,), 2, None, True, CUDAGraphMode.FULL, "CUSTOM", True, id="case-over-capacity"
+            ),
+            pytest.param(
+                (1, 2, 4), 2, None, True, CUDAGraphMode.FULL, "CUSTOM", False, id="case-at-capacity"
+            ),
+        ],
+    )
+    def test_cuda_prefill_cache_allocation(
+        batch_sizes: tuple[int, ...],
+        max_num_seqs: int,
+        active_limit: int | None,
+        prefill_enabled: bool,
+        mode: CUDAGraphMode,
+        backend: str | None,
+        extensible: bool,
+    ) -> None:
+        config = SimpleNamespace(
+            additional_config={},
+            cache_config=SimpleNamespace(enable_extensible_kv_cache=True),
+            compilation_config=SimpleNamespace(mode=CompilationMode.NONE, cudagraph_mode=mode),
+            model_config=SimpleNamespace(enforce_eager=False),
+            scheduler_config=SimpleNamespace(
+                max_num_seqs=max_num_seqs, max_num_active_seqs=active_limit
+            ),
+        )
+        GRConfig(
+            beam_max_width=128,
+            attention_backend=GRAttentionBackend(backend) if backend is not None else None,
+            deployment=DeploymentOptions(
+                beam_batch_sizes=batch_sizes,
+                prefill_graph_enabled=prefill_enabled,
+            ),
+        ).write_to_vllm_config(config)
+    
+>       cuda.check_and_update_gr_config(config)
+
+tests/platforms/test_builtin_integrations.py:106: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+vllm_gr/platforms/cuda/platform.py:35: in check_and_update_gr_config
+    cuda_family.check_and_update_gr_config(config, "CUDA")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+config = namespace(additional_config={'vllm_gr': {'gr': {'beam_graph_enabled': True, 'beam_max_width': 128, 'max_decode_steps':...ds=60), enable_radix_topk=False, user_kv=UserKVConfig(enabled=False, namespace=None, max_users=None, max_blocks=None)))
+platform_name = 'CUDA'
+
+    def check_and_update_gr_config(config: VllmConfig, platform_name: str = "CUDA") -> None:
+        """Validate and finalize GR settings that CUDA-placement platforms share."""
+        from vllm_gr.config import ConstraintMode, GRAttentionBackend, GRConfig
+        from vllm_gr.models import model_features
+        from vllm_gr.v1.beam.admission import beam_execution_batch_limit
+    
+        gr = GRConfig.from_vllm_config(config)
+        if gr.npu_decode_execution == "xllm":
+            raise ValueError(f"{platform_name} does not support npu_decode_execution='xllm'")
+        if gr.beam_sid_stage_vocab:
+            raise ValueError("beam.sid_stage_vocab requires the Ascend NPU backend")
+        if gr.beam_max_width is None or gr.attention_backend is not GRAttentionBackend.CUSTOM:
+            return
+        compilation = config.compilation_config
+        model = config.model_config
+>       features = model_features(model.hf_text_config.model_type)
+                                  ^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'types.SimpleNamespace' object has no attribute 'hf_text_config'
+
+vllm_gr/platforms/cuda_family.py:46: AttributeError
+_____________ test_cuda_prefill_cache_allocation[prefill-disabled] _____________
+
+batch_sizes = (4,), max_num_seqs = 4, active_limit = None
+prefill_enabled = False, mode = <CUDAGraphMode.FULL: 2>, backend = 'CUSTOM'
+extensible = True
+
+    @pytest.mark.l1  # type: ignore[misc]
+    @pytest.mark.parametrize(  # type: ignore[misc]
+        (
+            "batch_sizes",
+            "max_num_seqs",
+            "active_limit",
+            "prefill_enabled",
+            "mode",
+            "backend",
+            "extensible",
+        ),
+        [
+            pytest.param((4,), 4, None, True, CUDAGraphMode.FULL, "CUSTOM", False, id="full-multi"),
+            pytest.param((1,), 4, None, True, CUDAGraphMode.FULL, "CUSTOM", True, id="full-single"),
+            pytest.param(
+                (4,), 4, None, False, CUDAGraphMode.FULL, "CUSTOM", True, id="prefill-disabled"
+            ),
+            pytest.param((4,), 4, None, True, CUDAGraphMode.PIECEWISE, "CUSTOM", True, id="piecewise"),
+            pytest.param((4,), 4, None, True, CUDAGraphMode.FULL, None, True, id="native-attention"),
+            pytest.param(
+                (1, 2, 4), 1, None, True, CUDAGraphMode.FULL, "CUSTOM", True, id="capacity-one"
+            ),
+            pytest.param(
+                (1, 2, 4), 8, 1, True, CUDAGraphMode.FULL, "CUSTOM", True, id="active-limit-one"
+            ),
+            pytest.param(
+                (4,), 2, None, True, CUDAGraphMode.FULL, "CUSTOM", True, id="case-over-capacity"
+            ),
+            pytest.param(
+                (1, 2, 4), 2, None, True, CUDAGraphMode.FULL, "CUSTOM", False, id="case-at-capacity"
+            ),
+        ],
+    )
+    def test_cuda_prefill_cache_allocation(
+        batch_sizes: tuple[int, ...],
+        max_num_seqs: int,
+        active_limit: int | None,
+        prefill_enabled: bool,
+        mode: CUDAGraphMode,
+        backend: str | None,
+        extensible: bool,
+    ) -> None:
+        config = SimpleNamespace(
+            additional_config={},
+            cache_config=SimpleNamespace(enable_extensible_kv_cache=True),
+            compilation_config=SimpleNamespace(mode=CompilationMode.NONE, cudagraph_mode=mode),
+            model_config=SimpleNamespace(enforce_eager=False),
+            scheduler_config=SimpleNamespace(
+                max_num_seqs=max_num_seqs, max_num_active_seqs=active_limit
+            ),
+        )
+        GRConfig(
+            beam_max_width=128,
+            attention_backend=GRAttentionBackend(backend) if backend is not None else None,
+            deployment=DeploymentOptions(
+                beam_batch_sizes=batch_sizes,
+                prefill_graph_enabled=prefill_enabled,
+            ),
+        ).write_to_vllm_config(config)
+    
+>       cuda.check_and_update_gr_config(config)
+
+tests/platforms/test_builtin_integrations.py:106: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+vllm_gr/platforms/cuda/platform.py:35: in check_and_update_gr_config
+    cuda_family.check_and_update_gr_config(config, "CUDA")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+config = namespace(additional_config={'vllm_gr': {'gr': {'beam_graph_enabled': True, 'beam_max_width': 128, 'max_decode_steps':...ds=60), enable_radix_topk=False, user_kv=UserKVConfig(enabled=False, namespace=None, max_users=None, max_blocks=None)))
+platform_name = 'CUDA'
+
+    def check_and_update_gr_config(config: VllmConfig, platform_name: str = "CUDA") -> None:
+        """Validate and finalize GR settings that CUDA-placement platforms share."""
+        from vllm_gr.config import ConstraintMode, GRAttentionBackend, GRConfig
+        from vllm_gr.models import model_features
+        from vllm_gr.v1.beam.admission import beam_execution_batch_limit
+    
+        gr = GRConfig.from_vllm_config(config)
+        if gr.npu_decode_execution == "xllm":
+            raise ValueError(f"{platform_name} does not support npu_decode_execution='xllm'")
+        if gr.beam_sid_stage_vocab:
+            raise ValueError("beam.sid_stage_vocab requires the Ascend NPU backend")
+        if gr.beam_max_width is None or gr.attention_backend is not GRAttentionBackend.CUSTOM:
+            return
+        compilation = config.compilation_config
+        model = config.model_config
+>       features = model_features(model.hf_text_config.model_type)
+                                  ^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'types.SimpleNamespace' object has no attribute 'hf_text_config'
+
+vllm_gr/platforms/cuda_family.py:46: AttributeError
+________________ test_cuda_prefill_cache_allocation[piecewise] _________________
+
+batch_sizes = (4,), max_num_seqs = 4, active_limit = None
+prefill_enabled = True, mode = <CUDAGraphMode.PIECEWISE: 1>, backend = 'CUSTOM'
+extensible = True
+
+    @pytest.mark.l1  # type: ignore[misc]
+    @pytest.mark.parametrize(  # type: ignore[misc]
+        (
+            "batch_sizes",
+            "max_num_seqs",
+            "active_limit",
+            "prefill_enabled",
+            "mode",
+            "backend",
+            "extensible",
+        ),
+        [
+            pytest.param((4,), 4, None, True, CUDAGraphMode.FULL, "CUSTOM", False, id="full-multi"),
+            pytest.param((1,), 4, None, True, CUDAGraphMode.FULL, "CUSTOM", True, id="full-single"),
+            pytest.param(
+                (4,), 4, None, False, CUDAGraphMode.FULL, "CUSTOM", True, id="prefill-disabled"
+            ),
+            pytest.param((4,), 4, None, True, CUDAGraphMode.PIECEWISE, "CUSTOM", True, id="piecewise"),
+            pytest.param((4,), 4, None, True, CUDAGraphMode.FULL, None, True, id="native-attention"),
+            pytest.param(
+                (1, 2, 4), 1, None, True, CUDAGraphMode.FULL, "CUSTOM", True, id="capacity-one"
+            ),
+            pytest.param(
+                (1, 2, 4), 8, 1, True, CUDAGraphMode.FULL, "CUSTOM", True, id="active-limit-one"
+            ),
+            pytest.param(
+                (4,), 2, None, True, CUDAGraphMode.FULL, "CUSTOM", True, id="case-over-capacity"
+            ),
+            pytest.param(
+                (1, 2, 4), 2, None, True, CUDAGraphMode.FULL, "CUSTOM", False, id="case-at-capacity"
+            ),
+        ],
+    )
+    def test_cuda_prefill_cache_allocation(
+        batch_sizes: tuple[int, ...],
+        max_num_seqs: int,
+        active_limit: int | None,
+        prefill_enabled: bool,
+        mode: CUDAGraphMode,
+        backend: str | None,
+        extensible: bool,
+    ) -> None:
+        config = SimpleNamespace(
+            additional_config={},
+            cache_config=SimpleNamespace(enable_extensible_kv_cache=True),
+            compilation_config=SimpleNamespace(mode=CompilationMode.NONE, cudagraph_mode=mode),
+            model_config=SimpleNamespace(enforce_eager=False),
+            scheduler_config=SimpleNamespace(
+                max_num_seqs=max_num_seqs, max_num_active_seqs=active_limit
+            ),
+        )
+        GRConfig(
+            beam_max_width=128,
+            attention_backend=GRAttentionBackend(backend) if backend is not None else None,
+            deployment=DeploymentOptions(
+                beam_batch_sizes=batch_sizes,
+                prefill_graph_enabled=prefill_enabled,
+            ),
+        ).write_to_vllm_config(config)
+    
+>       cuda.check_and_update_gr_config(config)
+
+tests/platforms/test_builtin_integrations.py:106: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+vllm_gr/platforms/cuda/platform.py:35: in check_and_update_gr_config
+    cuda_family.check_and_update_gr_config(config, "CUDA")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+config = namespace(additional_config={'vllm_gr': {'gr': {'beam_graph_enabled': True, 'beam_max_width': 128, 'max_decode_steps':...ds=60), enable_radix_topk=False, user_kv=UserKVConfig(enabled=False, namespace=None, max_users=None, max_blocks=None)))
+platform_name = 'CUDA'
+
+    def check_and_update_gr_config(config: VllmConfig, platform_name: str = "CUDA") -> None:
+        """Validate and finalize GR settings that CUDA-placement platforms share."""
+        from vllm_gr.config import ConstraintMode, GRAttentionBackend, GRConfig
+        from vllm_gr.models import model_features
+        from vllm_gr.v1.beam.admission import beam_execution_batch_limit
+    
+        gr = GRConfig.from_vllm_config(config)
+        if gr.npu_decode_execution == "xllm":
+            raise ValueError(f"{platform_name} does not support npu_decode_execution='xllm'")
+        if gr.beam_sid_stage_vocab:
+            raise ValueError("beam.sid_stage_vocab requires the Ascend NPU backend")
+        if gr.beam_max_width is None or gr.attention_backend is not GRAttentionBackend.CUSTOM:
+            return
+        compilation = config.compilation_config
+        model = config.model_config
+>       features = model_features(model.hf_text_config.model_type)
+                                  ^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'types.SimpleNamespace' object has no attribute 'hf_text_config'
+
+vllm_gr/platforms/cuda_family.py:46: AttributeError
+_______________ test_cuda_prefill_cache_allocation[capacity-one] _______________
+
+batch_sizes = (1, 2, 4), max_num_seqs = 1, active_limit = None
+prefill_enabled = True, mode = <CUDAGraphMode.FULL: 2>, backend = 'CUSTOM'
+extensible = True
+
+    @pytest.mark.l1  # type: ignore[misc]
+    @pytest.mark.parametrize(  # type: ignore[misc]
+        (
+            "batch_sizes",
+            "max_num_seqs",
+            "active_limit",
+            "prefill_enabled",
+            "mode",
+            "backend",
+            "extensible",
+        ),
+        [
+            pytest.param((4,), 4, None, True, CUDAGraphMode.FULL, "CUSTOM", False, id="full-multi"),
+            pytest.param((1,), 4, None, True, CUDAGraphMode.FULL, "CUSTOM", True, id="full-single"),
+            pytest.param(
+                (4,), 4, None, False, CUDAGraphMode.FULL, "CUSTOM", True, id="prefill-disabled"
+            ),
+            pytest.param((4,), 4, None, True, CUDAGraphMode.PIECEWISE, "CUSTOM", True, id="piecewise"),
+            pytest.param((4,), 4, None, True, CUDAGraphMode.FULL, None, True, id="native-attention"),
+            pytest.param(
+                (1, 2, 4), 1, None, True, CUDAGraphMode.FULL, "CUSTOM", True, id="capacity-one"
+            ),
+            pytest.param(
+                (1, 2, 4), 8, 1, True, CUDAGraphMode.FULL, "CUSTOM", True, id="active-limit-one"
+            ),
+            pytest.param(
+                (4,), 2, None, True, CUDAGraphMode.FULL, "CUSTOM", True, id="case-over-capacity"
+            ),
+            pytest.param(
+                (1, 2, 4), 2, None, True, CUDAGraphMode.FULL, "CUSTOM", False, id="case-at-capacity"
+            ),
+        ],
+    )
+    def test_cuda_prefill_cache_allocation(
+        batch_sizes: tuple[int, ...],
+        max_num_seqs: int,
+        active_limit: int | None,
+        prefill_enabled: bool,
+        mode: CUDAGraphMode,
+        backend: str | None,
+        extensible: bool,
+    ) -> None:
+        config = SimpleNamespace(
+            additional_config={},
+            cache_config=SimpleNamespace(enable_extensible_kv_cache=True),
+            compilation_config=SimpleNamespace(mode=CompilationMode.NONE, cudagraph_mode=mode),
+            model_config=SimpleNamespace(enforce_eager=False),
+            scheduler_config=SimpleNamespace(
+                max_num_seqs=max_num_seqs, max_num_active_seqs=active_limit
+            ),
+        )
+        GRConfig(
+            beam_max_width=128,
+            attention_backend=GRAttentionBackend(backend) if backend is not None else None,
+            deployment=DeploymentOptions(
+                beam_batch_sizes=batch_sizes,
+                prefill_graph_enabled=prefill_enabled,
+            ),
+        ).write_to_vllm_config(config)
+    
+>       cuda.check_and_update_gr_config(config)
+
+tests/platforms/test_builtin_integrations.py:106: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+vllm_gr/platforms/cuda/platform.py:35: in check_and_update_gr_config
+    cuda_family.check_and_update_gr_config(config, "CUDA")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+config = namespace(additional_config={'vllm_gr': {'gr': {'beam_graph_enabled': True, 'beam_max_width': 128, 'max_decode_steps':...ds=60), enable_radix_topk=False, user_kv=UserKVConfig(enabled=False, namespace=None, max_users=None, max_blocks=None)))
+platform_name = 'CUDA'
+
+    def check_and_update_gr_config(config: VllmConfig, platform_name: str = "CUDA") -> None:
+        """Validate and finalize GR settings that CUDA-placement platforms share."""
+        from vllm_gr.config import ConstraintMode, GRAttentionBackend, GRConfig
+        from vllm_gr.models import model_features
+        from vllm_gr.v1.beam.admission import beam_execution_batch_limit
+    
+        gr = GRConfig.from_vllm_config(config)
+        if gr.npu_decode_execution == "xllm":
+            raise ValueError(f"{platform_name} does not support npu_decode_execution='xllm'")
+        if gr.beam_sid_stage_vocab:
+            raise ValueError("beam.sid_stage_vocab requires the Ascend NPU backend")
+        if gr.beam_max_width is None or gr.attention_backend is not GRAttentionBackend.CUSTOM:
+            return
+        compilation = config.compilation_config
+        model = config.model_config
+>       features = model_features(model.hf_text_config.model_type)
+                                  ^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'types.SimpleNamespace' object has no attribute 'hf_text_config'
+
+vllm_gr/platforms/cuda_family.py:46: AttributeError
+_____________ test_cuda_prefill_cache_allocation[active-limit-one] _____________
+
+batch_sizes = (1, 2, 4), max_num_seqs = 8, active_limit = 1
+prefill_enabled = True, mode = <CUDAGraphMode.FULL: 2>, backend = 'CUSTOM'
+extensible = True
+
+    @pytest.mark.l1  # type: ignore[misc]
+    @pytest.mark.parametrize(  # type: ignore[misc]
+        (
+            "batch_sizes",
+            "max_num_seqs",
+            "active_limit",
+            "prefill_enabled",
+            "mode",
+            "backend",
+            "extensible",
+        ),
+        [
+            pytest.param((4,), 4, None, True, CUDAGraphMode.FULL, "CUSTOM", False, id="full-multi"),
+            pytest.param((1,), 4, None, True, CUDAGraphMode.FULL, "CUSTOM", True, id="full-single"),
+            pytest.param(
+                (4,), 4, None, False, CUDAGraphMode.FULL, "CUSTOM", True, id="prefill-disabled"
+            ),
+            pytest.param((4,), 4, None, True, CUDAGraphMode.PIECEWISE, "CUSTOM", True, id="piecewise"),
+            pytest.param((4,), 4, None, True, CUDAGraphMode.FULL, None, True, id="native-attention"),
+            pytest.param(
+                (1, 2, 4), 1, None, True, CUDAGraphMode.FULL, "CUSTOM", True, id="capacity-one"
+            ),
+            pytest.param(
+                (1, 2, 4), 8, 1, True, CUDAGraphMode.FULL, "CUSTOM", True, id="active-limit-one"
+            ),
+            pytest.param(
+                (4,), 2, None, True, CUDAGraphMode.FULL, "CUSTOM", True, id="case-over-capacity"
+            ),
+            pytest.param(
+                (1, 2, 4), 2, None, True, CUDAGraphMode.FULL, "CUSTOM", False, id="case-at-capacity"
+            ),
+        ],
+    )
+    def test_cuda_prefill_cache_allocation(
+        batch_sizes: tuple[int, ...],
+        max_num_seqs: int,
+        active_limit: int | None,
+        prefill_enabled: bool,
+        mode: CUDAGraphMode,
+        backend: str | None,
+        extensible: bool,
+    ) -> None:
+        config = SimpleNamespace(
+            additional_config={},
+            cache_config=SimpleNamespace(enable_extensible_kv_cache=True),
+            compilation_config=SimpleNamespace(mode=CompilationMode.NONE, cudagraph_mode=mode),
+            model_config=SimpleNamespace(enforce_eager=False),
+            scheduler_config=SimpleNamespace(
+                max_num_seqs=max_num_seqs, max_num_active_seqs=active_limit
+            ),
+        )
+        GRConfig(
+            beam_max_width=128,
+            attention_backend=GRAttentionBackend(backend) if backend is not None else None,
+            deployment=DeploymentOptions(
+                beam_batch_sizes=batch_sizes,
+                prefill_graph_enabled=prefill_enabled,
+            ),
+        ).write_to_vllm_config(config)
+    
+>       cuda.check_and_update_gr_config(config)
+
+tests/platforms/test_builtin_integrations.py:106: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+vllm_gr/platforms/cuda/platform.py:35: in check_and_update_gr_config
+    cuda_family.check_and_update_gr_config(config, "CUDA")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+config = namespace(additional_config={'vllm_gr': {'gr': {'beam_graph_enabled': True, 'beam_max_width': 128, 'max_decode_steps':...ds=60), enable_radix_topk=False, user_kv=UserKVConfig(enabled=False, namespace=None, max_users=None, max_blocks=None)))
+platform_name = 'CUDA'
+
+    def check_and_update_gr_config(config: VllmConfig, platform_name: str = "CUDA") -> None:
+        """Validate and finalize GR settings that CUDA-placement platforms share."""
+        from vllm_gr.config import ConstraintMode, GRAttentionBackend, GRConfig
+        from vllm_gr.models import model_features
+        from vllm_gr.v1.beam.admission import beam_execution_batch_limit
+    
+        gr = GRConfig.from_vllm_config(config)
+        if gr.npu_decode_execution == "xllm":
+            raise ValueError(f"{platform_name} does not support npu_decode_execution='xllm'")
+        if gr.beam_sid_stage_vocab:
+            raise ValueError("beam.sid_stage_vocab requires the Ascend NPU backend")
+        if gr.beam_max_width is None or gr.attention_backend is not GRAttentionBackend.CUSTOM:
+            return
+        compilation = config.compilation_config
+        model = config.model_config
+>       features = model_features(model.hf_text_config.model_type)
+                                  ^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'types.SimpleNamespace' object has no attribute 'hf_text_config'
+
+vllm_gr/platforms/cuda_family.py:46: AttributeError
+____________ test_cuda_prefill_cache_allocation[case-over-capacity] ____________
+
+batch_sizes = (4,), max_num_seqs = 2, active_limit = None
+prefill_enabled = True, mode = <CUDAGraphMode.FULL: 2>, backend = 'CUSTOM'
+extensible = True
+
+    @pytest.mark.l1  # type: ignore[misc]
+    @pytest.mark.parametrize(  # type: ignore[misc]
+        (
+            "batch_sizes",
+            "max_num_seqs",
+            "active_limit",
+            "prefill_enabled",
+            "mode",
+            "backend",
+            "extensible",
+        ),
+        [
+            pytest.param((4,), 4, None, True, CUDAGraphMode.FULL, "CUSTOM", False, id="full-multi"),
+            pytest.param((1,), 4, None, True, CUDAGraphMode.FULL, "CUSTOM", True, id="full-single"),
+            pytest.param(
+                (4,), 4, None, False, CUDAGraphMode.FULL, "CUSTOM", True, id="prefill-disabled"
+            ),
+            pytest.param((4,), 4, None, True, CUDAGraphMode.PIECEWISE, "CUSTOM", True, id="piecewise"),
+            pytest.param((4,), 4, None, True, CUDAGraphMode.FULL, None, True, id="native-attention"),
+            pytest.param(
+                (1, 2, 4), 1, None, True, CUDAGraphMode.FULL, "CUSTOM", True, id="capacity-one"
+            ),
+            pytest.param(
+                (1, 2, 4), 8, 1, True, CUDAGraphMode.FULL, "CUSTOM", True, id="active-limit-one"
+            ),
+            pytest.param(
+                (4,), 2, None, True, CUDAGraphMode.FULL, "CUSTOM", True, id="case-over-capacity"
+            ),
+            pytest.param(
+                (1, 2, 4), 2, None, True, CUDAGraphMode.FULL, "CUSTOM", False, id="case-at-capacity"
+            ),
+        ],
+    )
+    def test_cuda_prefill_cache_allocation(
+        batch_sizes: tuple[int, ...],
+        max_num_seqs: int,
+        active_limit: int | None,
+        prefill_enabled: bool,
+        mode: CUDAGraphMode,
+        backend: str | None,
+        extensible: bool,
+    ) -> None:
+        config = SimpleNamespace(
+            additional_config={},
+            cache_config=SimpleNamespace(enable_extensible_kv_cache=True),
+            compilation_config=SimpleNamespace(mode=CompilationMode.NONE, cudagraph_mode=mode),
+            model_config=SimpleNamespace(enforce_eager=False),
+            scheduler_config=SimpleNamespace(
+                max_num_seqs=max_num_seqs, max_num_active_seqs=active_limit
+            ),
+        )
+        GRConfig(
+            beam_max_width=128,
+            attention_backend=GRAttentionBackend(backend) if backend is not None else None,
+            deployment=DeploymentOptions(
+                beam_batch_sizes=batch_sizes,
+                prefill_graph_enabled=prefill_enabled,
+            ),
+        ).write_to_vllm_config(config)
+    
+>       cuda.check_and_update_gr_config(config)
+
+tests/platforms/test_builtin_integrations.py:106: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+vllm_gr/platforms/cuda/platform.py:35: in check_and_update_gr_config
+    cuda_family.check_and_update_gr_config(config, "CUDA")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+config = namespace(additional_config={'vllm_gr': {'gr': {'beam_graph_enabled': True, 'beam_max_width': 128, 'max_decode_steps':...ds=60), enable_radix_topk=False, user_kv=UserKVConfig(enabled=False, namespace=None, max_users=None, max_blocks=None)))
+platform_name = 'CUDA'
+
+    def check_and_update_gr_config(config: VllmConfig, platform_name: str = "CUDA") -> None:
+        """Validate and finalize GR settings that CUDA-placement platforms share."""
+        from vllm_gr.config import ConstraintMode, GRAttentionBackend, GRConfig
+        from vllm_gr.models import model_features
+        from vllm_gr.v1.beam.admission import beam_execution_batch_limit
+    
+        gr = GRConfig.from_vllm_config(config)
+        if gr.npu_decode_execution == "xllm":
+            raise ValueError(f"{platform_name} does not support npu_decode_execution='xllm'")
+        if gr.beam_sid_stage_vocab:
+            raise ValueError("beam.sid_stage_vocab requires the Ascend NPU backend")
+        if gr.beam_max_width is None or gr.attention_backend is not GRAttentionBackend.CUSTOM:
+            return
+        compilation = config.compilation_config
+        model = config.model_config
+>       features = model_features(model.hf_text_config.model_type)
+                                  ^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'types.SimpleNamespace' object has no attribute 'hf_text_config'
+
+vllm_gr/platforms/cuda_family.py:46: AttributeError
+_____________ test_cuda_prefill_cache_allocation[case-at-capacity] _____________
+
+batch_sizes = (1, 2, 4), max_num_seqs = 2, active_limit = None
+prefill_enabled = True, mode = <CUDAGraphMode.FULL: 2>, backend = 'CUSTOM'
+extensible = False
+
+    @pytest.mark.l1  # type: ignore[misc]
+    @pytest.mark.parametrize(  # type: ignore[misc]
+        (
+            "batch_sizes",
+            "max_num_seqs",
+            "active_limit",
+            "prefill_enabled",
+            "mode",
+            "backend",
+            "extensible",
+        ),
+        [
+            pytest.param((4,), 4, None, True, CUDAGraphMode.FULL, "CUSTOM", False, id="full-multi"),
+            pytest.param((1,), 4, None, True, CUDAGraphMode.FULL, "CUSTOM", True, id="full-single"),
+            pytest.param(
+                (4,), 4, None, False, CUDAGraphMode.FULL, "CUSTOM", True, id="prefill-disabled"
+            ),
+            pytest.param((4,), 4, None, True, CUDAGraphMode.PIECEWISE, "CUSTOM", True, id="piecewise"),
+            pytest.param((4,), 4, None, True, CUDAGraphMode.FULL, None, True, id="native-attention"),
+            pytest.param(
+                (1, 2, 4), 1, None, True, CUDAGraphMode.FULL, "CUSTOM", True, id="capacity-one"
+            ),
+            pytest.param(
+                (1, 2, 4), 8, 1, True, CUDAGraphMode.FULL, "CUSTOM", True, id="active-limit-one"
+            ),
+            pytest.param(
+                (4,), 2, None, True, CUDAGraphMode.FULL, "CUSTOM", True, id="case-over-capacity"
+            ),
+            pytest.param(
+                (1, 2, 4), 2, None, True, CUDAGraphMode.FULL, "CUSTOM", False, id="case-at-capacity"
+            ),
+        ],
+    )
+    def test_cuda_prefill_cache_allocation(
+        batch_sizes: tuple[int, ...],
+        max_num_seqs: int,
+        active_limit: int | None,
+        prefill_enabled: bool,
+        mode: CUDAGraphMode,
+        backend: str | None,
+        extensible: bool,
+    ) -> None:
+        config = SimpleNamespace(
+            additional_config={},
+            cache_config=SimpleNamespace(enable_extensible_kv_cache=True),
+            compilation_config=SimpleNamespace(mode=CompilationMode.NONE, cudagraph_mode=mode),
+            model_config=SimpleNamespace(enforce_eager=False),
+            scheduler_config=SimpleNamespace(
+                max_num_seqs=max_num_seqs, max_num_active_seqs=active_limit
+            ),
+        )
+        GRConfig(
+            beam_max_width=128,
+            attention_backend=GRAttentionBackend(backend) if backend is not None else None,
+            deployment=DeploymentOptions(
+                beam_batch_sizes=batch_sizes,
+                prefill_graph_enabled=prefill_enabled,
+            ),
+        ).write_to_vllm_config(config)
+    
+>       cuda.check_and_update_gr_config(config)
+
+tests/platforms/test_builtin_integrations.py:106: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+vllm_gr/platforms/cuda/platform.py:35: in check_and_update_gr_config
+    cuda_family.check_and_update_gr_config(config, "CUDA")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+config = namespace(additional_config={'vllm_gr': {'gr': {'beam_graph_enabled': True, 'beam_max_width': 128, 'max_decode_steps':...ds=60), enable_radix_topk=False, user_kv=UserKVConfig(enabled=False, namespace=None, max_users=None, max_blocks=None)))
+platform_name = 'CUDA'
+
+    def check_and_update_gr_config(config: VllmConfig, platform_name: str = "CUDA") -> None:
+        """Validate and finalize GR settings that CUDA-placement platforms share."""
+        from vllm_gr.config import ConstraintMode, GRAttentionBackend, GRConfig
+        from vllm_gr.models import model_features
+        from vllm_gr.v1.beam.admission import beam_execution_batch_limit
+    
+        gr = GRConfig.from_vllm_config(config)
+        if gr.npu_decode_execution == "xllm":
+            raise ValueError(f"{platform_name} does not support npu_decode_execution='xllm'")
+        if gr.beam_sid_stage_vocab:
+            raise ValueError("beam.sid_stage_vocab requires the Ascend NPU backend")
+        if gr.beam_max_width is None or gr.attention_backend is not GRAttentionBackend.CUSTOM:
+            return
+        compilation = config.compilation_config
+        model = config.model_config
+>       features = model_features(model.hf_text_config.model_type)
+                                  ^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'types.SimpleNamespace' object has no attribute 'hf_text_config'
+
+vllm_gr/platforms/cuda_family.py:46: AttributeError
+_____________ test_cuda_beam_compile_reduction_order[vllm-compile] _____________
+
+mode = <CompilationMode.VLLM_COMPILE: 3>, backend = 'inductor'
+beam_max_width = 128, attention = 'CUSTOM', preset = {}, expected = False
+
+    @pytest.mark.l1  # type: ignore[misc]
+    @pytest.mark.parametrize(  # type: ignore[misc]
+        ("mode", "backend", "beam_max_width", "attention", "preset", "expected"),
+        [
+            pytest.param(
+                CompilationMode.VLLM_COMPILE, "inductor", 128, "CUSTOM", {}, False, id="vllm-compile"
+            ),
+            pytest.param(
+                CompilationMode.STOCK_TORCH_COMPILE,
+                "inductor",
+                128,
+                "CUSTOM",
+                {},
+                False,
+                id="stock-compile",
+            ),
+            pytest.param(
+                CompilationMode.VLLM_COMPILE,
+                "inductor",
+                128,
+                "CUSTOM",
+                {"dynamic_scale_rblock": True},
+                True,
+                id="explicit-native-wins",
+            ),
+            pytest.param(
+                CompilationMode.VLLM_COMPILE, "inductor", None, "CUSTOM", {}, None, id="no-beam-width"
+            ),
+            pytest.param(
+                CompilationMode.VLLM_COMPILE, "eager", 128, "CUSTOM", {}, None, id="non-inductor"
+            ),
+            pytest.param(
+                CompilationMode.NONE, "inductor", 128, "CUSTOM", {}, None, id="no-compilation"
+            ),
+        ],
+    )
+    def test_cuda_beam_compile_reduction_order(
+        mode: CompilationMode,
+        backend: str,
+        beam_max_width: int | None,
+        attention: str,
+        preset: dict[str, bool],
+        expected: bool | None,
+    ) -> None:
+        """Pin the Inductor reduction order only when Beam compilation will run.
+    
+        Inductor consumes ``inductor_compile_config`` for every compiling mode, so
+        ``CompilationMode.NONE`` leaves it untouched; an explicit native value wins
+        over the GR default and non-Inductor backends stay untouched.
+        """
+        config = SimpleNamespace(
+            additional_config={},
+            cache_config=SimpleNamespace(enable_extensible_kv_cache=True),
+            compilation_config=SimpleNamespace(
+                mode=mode,
+                cudagraph_mode=CUDAGraphMode.NONE,
+                backend=backend,
+                inductor_compile_config=dict(preset),
+            ),
+            model_config=SimpleNamespace(enforce_eager=True, dtype=torch.float16),
+            scheduler_config=SimpleNamespace(max_num_seqs=1, max_num_active_seqs=None),
+        )
+        GRConfig(
+            beam_max_width=beam_max_width,
+            attention_backend=GRAttentionBackend(attention),
+            deployment=DeploymentOptions(beam_batch_sizes=(4,), prefill_graph_enabled=True),
+        ).write_to_vllm_config(config)
+    
+>       cuda.check_and_update_gr_config(config)
+
+tests/platforms/test_builtin_integrations.py:179: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+vllm_gr/platforms/cuda/platform.py:35: in check_and_update_gr_config
+    cuda_family.check_and_update_gr_config(config, "CUDA")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+config = namespace(additional_config={'vllm_gr': {'gr': {'beam_graph_enabled': True, 'beam_max_width': 128, 'max_decode_steps':...ds=60), enable_radix_topk=False, user_kv=UserKVConfig(enabled=False, namespace=None, max_users=None, max_blocks=None)))
+platform_name = 'CUDA'
+
+    def check_and_update_gr_config(config: VllmConfig, platform_name: str = "CUDA") -> None:
+        """Validate and finalize GR settings that CUDA-placement platforms share."""
+        from vllm_gr.config import ConstraintMode, GRAttentionBackend, GRConfig
+        from vllm_gr.models import model_features
+        from vllm_gr.v1.beam.admission import beam_execution_batch_limit
+    
+        gr = GRConfig.from_vllm_config(config)
+        if gr.npu_decode_execution == "xllm":
+            raise ValueError(f"{platform_name} does not support npu_decode_execution='xllm'")
+        if gr.beam_sid_stage_vocab:
+            raise ValueError("beam.sid_stage_vocab requires the Ascend NPU backend")
+        if gr.beam_max_width is None or gr.attention_backend is not GRAttentionBackend.CUSTOM:
+            return
+        compilation = config.compilation_config
+        model = config.model_config
+>       features = model_features(model.hf_text_config.model_type)
+                                  ^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'types.SimpleNamespace' object has no attribute 'hf_text_config'
+
+vllm_gr/platforms/cuda_family.py:46: AttributeError
+____________ test_cuda_beam_compile_reduction_order[stock-compile] _____________
+
+mode = <CompilationMode.STOCK_TORCH_COMPILE: 1>, backend = 'inductor'
+beam_max_width = 128, attention = 'CUSTOM', preset = {}, expected = False
+
+    @pytest.mark.l1  # type: ignore[misc]
+    @pytest.mark.parametrize(  # type: ignore[misc]
+        ("mode", "backend", "beam_max_width", "attention", "preset", "expected"),
+        [
+            pytest.param(
+                CompilationMode.VLLM_COMPILE, "inductor", 128, "CUSTOM", {}, False, id="vllm-compile"
+            ),
+            pytest.param(
+                CompilationMode.STOCK_TORCH_COMPILE,
+                "inductor",
+                128,
+                "CUSTOM",
+                {},
+                False,
+                id="stock-compile",
+            ),
+            pytest.param(
+                CompilationMode.VLLM_COMPILE,
+                "inductor",
+                128,
+                "CUSTOM",
+                {"dynamic_scale_rblock": True},
+                True,
+                id="explicit-native-wins",
+            ),
+            pytest.param(
+                CompilationMode.VLLM_COMPILE, "inductor", None, "CUSTOM", {}, None, id="no-beam-width"
+            ),
+            pytest.param(
+                CompilationMode.VLLM_COMPILE, "eager", 128, "CUSTOM", {}, None, id="non-inductor"
+            ),
+            pytest.param(
+                CompilationMode.NONE, "inductor", 128, "CUSTOM", {}, None, id="no-compilation"
+            ),
+        ],
+    )
+    def test_cuda_beam_compile_reduction_order(
+        mode: CompilationMode,
+        backend: str,
+        beam_max_width: int | None,
+        attention: str,
+        preset: dict[str, bool],
+        expected: bool | None,
+    ) -> None:
+        """Pin the Inductor reduction order only when Beam compilation will run.
+    
+        Inductor consumes ``inductor_compile_config`` for every compiling mode, so
+        ``CompilationMode.NONE`` leaves it untouched; an explicit native value wins
+        over the GR default and non-Inductor backends stay untouched.
+        """
+        config = SimpleNamespace(
+            additional_config={},
+            cache_config=SimpleNamespace(enable_extensible_kv_cache=True),
+            compilation_config=SimpleNamespace(
+                mode=mode,
+                cudagraph_mode=CUDAGraphMode.NONE,
+                backend=backend,
+                inductor_compile_config=dict(preset),
+            ),
+            model_config=SimpleNamespace(enforce_eager=True, dtype=torch.float16),
+            scheduler_config=SimpleNamespace(max_num_seqs=1, max_num_active_seqs=None),
+        )
+        GRConfig(
+            beam_max_width=beam_max_width,
+            attention_backend=GRAttentionBackend(attention),
+            deployment=DeploymentOptions(beam_batch_sizes=(4,), prefill_graph_enabled=True),
+        ).write_to_vllm_config(config)
+    
+>       cuda.check_and_update_gr_config(config)
+
+tests/platforms/test_builtin_integrations.py:179: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+vllm_gr/platforms/cuda/platform.py:35: in check_and_update_gr_config
+    cuda_family.check_and_update_gr_config(config, "CUDA")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+config = namespace(additional_config={'vllm_gr': {'gr': {'beam_graph_enabled': True, 'beam_max_width': 128, 'max_decode_steps':...ds=60), enable_radix_topk=False, user_kv=UserKVConfig(enabled=False, namespace=None, max_users=None, max_blocks=None)))
+platform_name = 'CUDA'
+
+    def check_and_update_gr_config(config: VllmConfig, platform_name: str = "CUDA") -> None:
+        """Validate and finalize GR settings that CUDA-placement platforms share."""
+        from vllm_gr.config import ConstraintMode, GRAttentionBackend, GRConfig
+        from vllm_gr.models import model_features
+        from vllm_gr.v1.beam.admission import beam_execution_batch_limit
+    
+        gr = GRConfig.from_vllm_config(config)
+        if gr.npu_decode_execution == "xllm":
+            raise ValueError(f"{platform_name} does not support npu_decode_execution='xllm'")
+        if gr.beam_sid_stage_vocab:
+            raise ValueError("beam.sid_stage_vocab requires the Ascend NPU backend")
+        if gr.beam_max_width is None or gr.attention_backend is not GRAttentionBackend.CUSTOM:
+            return
+        compilation = config.compilation_config
+        model = config.model_config
+>       features = model_features(model.hf_text_config.model_type)
+                                  ^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'types.SimpleNamespace' object has no attribute 'hf_text_config'
+
+vllm_gr/platforms/cuda_family.py:46: AttributeError
+_________ test_cuda_beam_compile_reduction_order[explicit-native-wins] _________
+
+mode = <CompilationMode.VLLM_COMPILE: 3>, backend = 'inductor'
+beam_max_width = 128, attention = 'CUSTOM'
+preset = {'dynamic_scale_rblock': True}, expected = True
+
+    @pytest.mark.l1  # type: ignore[misc]
+    @pytest.mark.parametrize(  # type: ignore[misc]
+        ("mode", "backend", "beam_max_width", "attention", "preset", "expected"),
+        [
+            pytest.param(
+                CompilationMode.VLLM_COMPILE, "inductor", 128, "CUSTOM", {}, False, id="vllm-compile"
+            ),
+            pytest.param(
+                CompilationMode.STOCK_TORCH_COMPILE,
+                "inductor",
+                128,
+                "CUSTOM",
+                {},
+                False,
+                id="stock-compile",
+            ),
+            pytest.param(
+                CompilationMode.VLLM_COMPILE,
+                "inductor",
+                128,
+                "CUSTOM",
+                {"dynamic_scale_rblock": True},
+                True,
+                id="explicit-native-wins",
+            ),
+            pytest.param(
+                CompilationMode.VLLM_COMPILE, "inductor", None, "CUSTOM", {}, None, id="no-beam-width"
+            ),
+            pytest.param(
+                CompilationMode.VLLM_COMPILE, "eager", 128, "CUSTOM", {}, None, id="non-inductor"
+            ),
+            pytest.param(
+                CompilationMode.NONE, "inductor", 128, "CUSTOM", {}, None, id="no-compilation"
+            ),
+        ],
+    )
+    def test_cuda_beam_compile_reduction_order(
+        mode: CompilationMode,
+        backend: str,
+        beam_max_width: int | None,
+        attention: str,
+        preset: dict[str, bool],
+        expected: bool | None,
+    ) -> None:
+        """Pin the Inductor reduction order only when Beam compilation will run.
+    
+        Inductor consumes ``inductor_compile_config`` for every compiling mode, so
+        ``CompilationMode.NONE`` leaves it untouched; an explicit native value wins
+        over the GR default and non-Inductor backends stay untouched.
+        """
+        config = SimpleNamespace(
+            additional_config={},
+            cache_config=SimpleNamespace(enable_extensible_kv_cache=True),
+            compilation_config=SimpleNamespace(
+                mode=mode,
+                cudagraph_mode=CUDAGraphMode.NONE,
+                backend=backend,
+                inductor_compile_config=dict(preset),
+            ),
+            model_config=SimpleNamespace(enforce_eager=True, dtype=torch.float16),
+            scheduler_config=SimpleNamespace(max_num_seqs=1, max_num_active_seqs=None),
+        )
+        GRConfig(
+            beam_max_width=beam_max_width,
+            attention_backend=GRAttentionBackend(attention),
+            deployment=DeploymentOptions(beam_batch_sizes=(4,), prefill_graph_enabled=True),
+        ).write_to_vllm_config(config)
+    
+>       cuda.check_and_update_gr_config(config)
+
+tests/platforms/test_builtin_integrations.py:179: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+vllm_gr/platforms/cuda/platform.py:35: in check_and_update_gr_config
+    cuda_family.check_and_update_gr_config(config, "CUDA")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+config = namespace(additional_config={'vllm_gr': {'gr': {'beam_graph_enabled': True, 'beam_max_width': 128, 'max_decode_steps':...ds=60), enable_radix_topk=False, user_kv=UserKVConfig(enabled=False, namespace=None, max_users=None, max_blocks=None)))
+platform_name = 'CUDA'
+
+    def check_and_update_gr_config(config: VllmConfig, platform_name: str = "CUDA") -> None:
+        """Validate and finalize GR settings that CUDA-placement platforms share."""
+        from vllm_gr.config import ConstraintMode, GRAttentionBackend, GRConfig
+        from vllm_gr.models import model_features
+        from vllm_gr.v1.beam.admission import beam_execution_batch_limit
+    
+        gr = GRConfig.from_vllm_config(config)
+        if gr.npu_decode_execution == "xllm":
+            raise ValueError(f"{platform_name} does not support npu_decode_execution='xllm'")
+        if gr.beam_sid_stage_vocab:
+            raise ValueError("beam.sid_stage_vocab requires the Ascend NPU backend")
+        if gr.beam_max_width is None or gr.attention_backend is not GRAttentionBackend.CUSTOM:
+            return
+        compilation = config.compilation_config
+        model = config.model_config
+>       features = model_features(model.hf_text_config.model_type)
+                                  ^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'types.SimpleNamespace' object has no attribute 'hf_text_config'
+
+vllm_gr/platforms/cuda_family.py:46: AttributeError
+_____________ test_cuda_beam_compile_reduction_order[non-inductor] _____________
+
+mode = <CompilationMode.VLLM_COMPILE: 3>, backend = 'eager'
+beam_max_width = 128, attention = 'CUSTOM', preset = {}, expected = None
+
+    @pytest.mark.l1  # type: ignore[misc]
+    @pytest.mark.parametrize(  # type: ignore[misc]
+        ("mode", "backend", "beam_max_width", "attention", "preset", "expected"),
+        [
+            pytest.param(
+                CompilationMode.VLLM_COMPILE, "inductor", 128, "CUSTOM", {}, False, id="vllm-compile"
+            ),
+            pytest.param(
+                CompilationMode.STOCK_TORCH_COMPILE,
+                "inductor",
+                128,
+                "CUSTOM",
+                {},
+                False,
+                id="stock-compile",
+            ),
+            pytest.param(
+                CompilationMode.VLLM_COMPILE,
+                "inductor",
+                128,
+                "CUSTOM",
+                {"dynamic_scale_rblock": True},
+                True,
+                id="explicit-native-wins",
+            ),
+            pytest.param(
+                CompilationMode.VLLM_COMPILE, "inductor", None, "CUSTOM", {}, None, id="no-beam-width"
+            ),
+            pytest.param(
+                CompilationMode.VLLM_COMPILE, "eager", 128, "CUSTOM", {}, None, id="non-inductor"
+            ),
+            pytest.param(
+                CompilationMode.NONE, "inductor", 128, "CUSTOM", {}, None, id="no-compilation"
+            ),
+        ],
+    )
+    def test_cuda_beam_compile_reduction_order(
+        mode: CompilationMode,
+        backend: str,
+        beam_max_width: int | None,
+        attention: str,
+        preset: dict[str, bool],
+        expected: bool | None,
+    ) -> None:
+        """Pin the Inductor reduction order only when Beam compilation will run.
+    
+        Inductor consumes ``inductor_compile_config`` for every compiling mode, so
+        ``CompilationMode.NONE`` leaves it untouched; an explicit native value wins
+        over the GR default and non-Inductor backends stay untouched.
+        """
+        config = SimpleNamespace(
+            additional_config={},
+            cache_config=SimpleNamespace(enable_extensible_kv_cache=True),
+            compilation_config=SimpleNamespace(
+                mode=mode,
+                cudagraph_mode=CUDAGraphMode.NONE,
+                backend=backend,
+                inductor_compile_config=dict(preset),
+            ),
+            model_config=SimpleNamespace(enforce_eager=True, dtype=torch.float16),
+            scheduler_config=SimpleNamespace(max_num_seqs=1, max_num_active_seqs=None),
+        )
+        GRConfig(
+            beam_max_width=beam_max_width,
+            attention_backend=GRAttentionBackend(attention),
+            deployment=DeploymentOptions(beam_batch_sizes=(4,), prefill_graph_enabled=True),
+        ).write_to_vllm_config(config)
+    
+>       cuda.check_and_update_gr_config(config)
+
+tests/platforms/test_builtin_integrations.py:179: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+vllm_gr/platforms/cuda/platform.py:35: in check_and_update_gr_config
+    cuda_family.check_and_update_gr_config(config, "CUDA")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+config = namespace(additional_config={'vllm_gr': {'gr': {'beam_graph_enabled': True, 'beam_max_width': 128, 'max_decode_steps':...ds=60), enable_radix_topk=False, user_kv=UserKVConfig(enabled=False, namespace=None, max_users=None, max_blocks=None)))
+platform_name = 'CUDA'
+
+    def check_and_update_gr_config(config: VllmConfig, platform_name: str = "CUDA") -> None:
+        """Validate and finalize GR settings that CUDA-placement platforms share."""
+        from vllm_gr.config import ConstraintMode, GRAttentionBackend, GRConfig
+        from vllm_gr.models import model_features
+        from vllm_gr.v1.beam.admission import beam_execution_batch_limit
+    
+        gr = GRConfig.from_vllm_config(config)
+        if gr.npu_decode_execution == "xllm":
+            raise ValueError(f"{platform_name} does not support npu_decode_execution='xllm'")
+        if gr.beam_sid_stage_vocab:
+            raise ValueError("beam.sid_stage_vocab requires the Ascend NPU backend")
+        if gr.beam_max_width is None or gr.attention_backend is not GRAttentionBackend.CUSTOM:
+            return
+        compilation = config.compilation_config
+        model = config.model_config
+>       features = model_features(model.hf_text_config.model_type)
+                                  ^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'types.SimpleNamespace' object has no attribute 'hf_text_config'
+
+vllm_gr/platforms/cuda_family.py:46: AttributeError
+____________ test_cuda_beam_compile_reduction_order[no-compilation] ____________
+
+mode = <CompilationMode.NONE: 0>, backend = 'inductor', beam_max_width = 128
+attention = 'CUSTOM', preset = {}, expected = None
+
+    @pytest.mark.l1  # type: ignore[misc]
+    @pytest.mark.parametrize(  # type: ignore[misc]
+        ("mode", "backend", "beam_max_width", "attention", "preset", "expected"),
+        [
+            pytest.param(
+                CompilationMode.VLLM_COMPILE, "inductor", 128, "CUSTOM", {}, False, id="vllm-compile"
+            ),
+            pytest.param(
+                CompilationMode.STOCK_TORCH_COMPILE,
+                "inductor",
+                128,
+                "CUSTOM",
+                {},
+                False,
+                id="stock-compile",
+            ),
+            pytest.param(
+                CompilationMode.VLLM_COMPILE,
+                "inductor",
+                128,
+                "CUSTOM",
+                {"dynamic_scale_rblock": True},
+                True,
+                id="explicit-native-wins",
+            ),
+            pytest.param(
+                CompilationMode.VLLM_COMPILE, "inductor", None, "CUSTOM", {}, None, id="no-beam-width"
+            ),
+            pytest.param(
+                CompilationMode.VLLM_COMPILE, "eager", 128, "CUSTOM", {}, None, id="non-inductor"
+            ),
+            pytest.param(
+                CompilationMode.NONE, "inductor", 128, "CUSTOM", {}, None, id="no-compilation"
+            ),
+        ],
+    )
+    def test_cuda_beam_compile_reduction_order(
+        mode: CompilationMode,
+        backend: str,
+        beam_max_width: int | None,
+        attention: str,
+        preset: dict[str, bool],
+        expected: bool | None,
+    ) -> None:
+        """Pin the Inductor reduction order only when Beam compilation will run.
+    
+        Inductor consumes ``inductor_compile_config`` for every compiling mode, so
+        ``CompilationMode.NONE`` leaves it untouched; an explicit native value wins
+        over the GR default and non-Inductor backends stay untouched.
+        """
+        config = SimpleNamespace(
+            additional_config={},
+            cache_config=SimpleNamespace(enable_extensible_kv_cache=True),
+            compilation_config=SimpleNamespace(
+                mode=mode,
+                cudagraph_mode=CUDAGraphMode.NONE,
+                backend=backend,
+                inductor_compile_config=dict(preset),
+            ),
+            model_config=SimpleNamespace(enforce_eager=True, dtype=torch.float16),
+            scheduler_config=SimpleNamespace(max_num_seqs=1, max_num_active_seqs=None),
+        )
+        GRConfig(
+            beam_max_width=beam_max_width,
+            attention_backend=GRAttentionBackend(attention),
+            deployment=DeploymentOptions(beam_batch_sizes=(4,), prefill_graph_enabled=True),
+        ).write_to_vllm_config(config)
+    
+>       cuda.check_and_update_gr_config(config)
+
+tests/platforms/test_builtin_integrations.py:179: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+vllm_gr/platforms/cuda/platform.py:35: in check_and_update_gr_config
+    cuda_family.check_and_update_gr_config(config, "CUDA")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+config = namespace(additional_config={'vllm_gr': {'gr': {'beam_graph_enabled': True, 'beam_max_width': 128, 'max_decode_steps':...ds=60), enable_radix_topk=False, user_kv=UserKVConfig(enabled=False, namespace=None, max_users=None, max_blocks=None)))
+platform_name = 'CUDA'
+
+    def check_and_update_gr_config(config: VllmConfig, platform_name: str = "CUDA") -> None:
+        """Validate and finalize GR settings that CUDA-placement platforms share."""
+        from vllm_gr.config import ConstraintMode, GRAttentionBackend, GRConfig
+        from vllm_gr.models import model_features
+        from vllm_gr.v1.beam.admission import beam_execution_batch_limit
+    
+        gr = GRConfig.from_vllm_config(config)
+        if gr.npu_decode_execution == "xllm":
+            raise ValueError(f"{platform_name} does not support npu_decode_execution='xllm'")
+        if gr.beam_sid_stage_vocab:
+            raise ValueError("beam.sid_stage_vocab requires the Ascend NPU backend")
+        if gr.beam_max_width is None or gr.attention_backend is not GRAttentionBackend.CUSTOM:
+            return
+        compilation = config.compilation_config
+        model = config.model_config
+>       features = model_features(model.hf_text_config.model_type)
+                                  ^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'types.SimpleNamespace' object has no attribute 'hf_text_config'
+
+vllm_gr/platforms/cuda_family.py:46: AttributeError
+=========================== short test summary info ============================
+FAILED tests/platforms/test_builtin_integrations.py::test_cuda_prefill_cache_allocation[full-multi]
+FAILED tests/platforms/test_builtin_integrations.py::test_cuda_prefill_cache_allocation[full-single]
+FAILED tests/platforms/test_builtin_integrations.py::test_cuda_prefill_cache_allocation[prefill-disabled]
+FAILED tests/platforms/test_builtin_integrations.py::test_cuda_prefill_cache_allocation[piecewise]
+FAILED tests/platforms/test_builtin_integrations.py::test_cuda_prefill_cache_allocation[capacity-one]
+FAILED tests/platforms/test_builtin_integrations.py::test_cuda_prefill_cache_allocation[active-limit-one]
+FAILED tests/platforms/test_builtin_integrations.py::test_cuda_prefill_cache_allocation[case-over-capacity]
+FAILED tests/platforms/test_builtin_integrations.py::test_cuda_prefill_cache_allocation[case-at-capacity]
+FAILED tests/platforms/test_builtin_integrations.py::test_cuda_beam_compile_reduction_order[vllm-compile]
+FAILED tests/platforms/test_builtin_integrations.py::test_cuda_beam_compile_reduction_order[stock-compile]
+FAILED tests/platforms/test_builtin_integrations.py::test_cuda_beam_compile_reduction_order[explicit-native-wins]
+FAILED tests/platforms/test_builtin_integrations.py::test_cuda_beam_compile_reduction_order[non-inductor]
+FAILED tests/platforms/test_builtin_integrations.py::test_cuda_beam_compile_reduction_order[no-compilation]
+======================== 13 failed, 49 passed in 15.97s ========================
+-- exit 0
+
+$ git -C /content/prd2-rc/vllm-gr checkout -q 58d71621bef6b44a0b7aac50f1629330525fc200 && test -z "$(git -C /content/prd2-rc/vllm-gr status --porcelain --untracked-files=no)" && git -C /content/prd2-rc/vllm-gr rev-parse HEAD
+58d71621bef6b44a0b7aac50f1629330525fc200
+-- exit 0
