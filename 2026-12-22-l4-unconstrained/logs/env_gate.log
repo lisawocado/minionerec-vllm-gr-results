@@ -1,0 +1,8 @@
+
+$ python3 /tmp/ray/session_2026-12-21_20-01-36_903423_3547/runtime_resources/working_dir_files/s3_fdfde5e4022e5da7010b5648748eefb2033be233/helpers/env_gate.py /home/ray/prd2-unc-runs/env.json
+{"gpus": [{"name": "NVIDIA L4", "driver_version": "615.71.09", "compute_cap": "8.9", "memory_total": "23034 MiB", "uuid": "GPU-be810e53-eb5b-85d0-bb85-255fda6f22d7"}], "driver_cuda": null, "driver_major": 615, "compute_cap": 8.9, "driver_ok": true, "cc_ok": true, "gpu_count": 1}
+OK: NVIDIA L4 615.71.09 cc 8.9
+-- exit 0
+
+$ nvidia-smi --query-gpu=name --format=csv,noheader | grep -q 'L4'
+-- exit 0

@@ -13,6 +13,10 @@ is in [`2026-12-21-vllm-0.36/`](2026-12-21-vllm-0.36/README.md). It compares aga
 The nightly accuracy test on an NVIDIA L4 with vLLM 0.36.0rc0 (December 22, 2026) is in
 [`2026-12-22-l4-vllm-0.36/`](2026-12-22-l4-vllm-0.36/README.md).
 
+An unconstrained Beam baseline on an NVIDIA L4 with vLLM 0.36.0rc0 (December 22, 2026), vLLM-GR
+against vLLM's own beam search with per-row predictions, plus a rerun of the recipe with the
+Constraint Table, is in [`2026-12-22-l4-unconstrained/`](2026-12-22-l4-unconstrained/README.md).
+
 ## Setup
 
 - Hardware: one NVIDIA A100-SXM4-40GB on Google Colab, driver 580.82.07, CUDA 13.0

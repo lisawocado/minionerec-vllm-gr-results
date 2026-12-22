@@ -1,0 +1,37 @@
+
+$ mkdir -p /home/ray/prd2-unc/wd && test -d /home/ray/prd2-unc/wd/MiniOneRec/.git || { cd /home/ray/prd2-unc/vllm-gr && U=$(/home/ray/prd2-unc/venv-gr/bin/python -c 'from benchmarks.minionerec import upstream as u; print(u.MINIONEREC_URL, u.MINIONEREC_COMMIT)') && set -- $U && git clone -q "$1" /home/ray/prd2-unc/wd/MiniOneRec && git -C /home/ray/prd2-unc/wd/MiniOneRec checkout -q "$2"; }
+-- exit 0
+
+$ git -C /home/ray/prd2-unc/wd/MiniOneRec rev-parse HEAD | tee /home/ray/prd2-unc-runs/minionerec_head.txt
+0cbd94de9ea58c59a6b05d4d1dbda7edf8d5b3b1
+-- exit 0
+
+$ cd /home/ray/prd2-unc/vllm-gr && /home/ray/prd2-unc/venv-gr/bin/python -c "import sys; from huggingface_hub import snapshot_download; from benchmarks.minionerec import upstream as u; snapshot_download(u.HF_REPO, revision=u.HF_REVISION, allow_patterns=u.checkpoint_patterns(sys.argv[1]), local_dir=sys.argv[2])" Office_Products /home/ray/prd2-unc/wd/hf
+Fetching 10 files:   0%|          | 0/10 [00:00<?, ?it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Fetching 10 files:  10%|█         | 1/10 [00:00<00:01,  8.46it/s]Fetching 10 files:  40%|████      | 4/10 [00:00<00:00, 19.61it/s]Fetching 10 files:  90%|█████████ | 9/10 [00:00<00:00, 14.29it/s]Fetching 10 files:  90%|█████████ | 9/10 [00:20<00:00, 14.29it/s]Fetching 10 files: 100%|██████████| 10/10 [00:20<00:00,  3.25s/it]Fetching 10 files: 100%|██████████| 10/10 [00:20<00:00,  2.08s/it]
+-- exit 0
+
+$ cd /home/ray/prd2-unc/vllm-gr && /home/ray/prd2-unc/venv-gr/bin/python -m benchmarks.minionerec.prepare --minionerec-dir /home/ray/prd2-unc/wd/MiniOneRec --hf-dir /home/ray/prd2-unc/wd/hf --category Office_Products --work /home/ray/prd2-unc/wd/work/Office_Products
+-- exit 0
+
+$ /home/ray/prd2-unc/venv-gr/bin/python -c "import json,sys; p=json.load(open(sys.argv[1])); r=json.load(open(sys.argv[2])); rows=p['rows']; assert len(rows)==len(r), (len(rows), len(r)); assert all(x['target']+'\n'==y['output'] or x['target']==y['output'].strip() for x,y in zip(rows,r)); print(sys.argv[3], len(rows), 'rows match the reference targets')" /home/ray/prd2-unc/wd/work/Office_Products/prompts.json /tmp/ray/session_2026-12-21_20-01-36_903423_3547/runtime_resources/working_dir_files/s3_fdfde5e4022e5da7010b5648748eefb2033be233/dec17/Office_Products/reference.json Office_Products
+Office_Products 4866 rows match the reference targets
+-- exit 0
+
+$ cp /home/ray/prd2-unc/wd/work/Office_Products/prepare.json /home/ray/prd2-unc-runs/prepare_Office_Products.json
+-- exit 0
+
+$ cd /home/ray/prd2-unc/vllm-gr && /home/ray/prd2-unc/venv-gr/bin/python -c "import sys; from huggingface_hub import snapshot_download; from benchmarks.minionerec import upstream as u; snapshot_download(u.HF_REPO, revision=u.HF_REVISION, allow_patterns=u.checkpoint_patterns(sys.argv[1]), local_dir=sys.argv[2])" Industrial_and_Scientific /home/ray/prd2-unc/wd/hf
+Fetching 10 files:   0%|          | 0/10 [00:00<?, ?it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Fetching 10 files:  10%|█         | 1/10 [00:00<00:01,  6.98it/s]Fetching 10 files:  80%|████████  | 8/10 [00:00<00:00, 32.30it/s]Fetching 10 files: 100%|██████████| 10/10 [00:19<00:00,  1.96s/it]
+-- exit 0
+
+$ cd /home/ray/prd2-unc/vllm-gr && /home/ray/prd2-unc/venv-gr/bin/python -m benchmarks.minionerec.prepare --minionerec-dir /home/ray/prd2-unc/wd/MiniOneRec --hf-dir /home/ray/prd2-unc/wd/hf --category Industrial_and_Scientific --work /home/ray/prd2-unc/wd/work/Industrial_and_Scientific
+-- exit 0
+
+$ /home/ray/prd2-unc/venv-gr/bin/python -c "import json,sys; p=json.load(open(sys.argv[1])); r=json.load(open(sys.argv[2])); rows=p['rows']; assert len(rows)==len(r), (len(rows), len(r)); assert all(x['target']+'\n'==y['output'] or x['target']==y['output'].strip() for x,y in zip(rows,r)); print(sys.argv[3], len(rows), 'rows match the reference targets')" /home/ray/prd2-unc/wd/work/Industrial_and_Scientific/prompts.json /tmp/ray/session_2026-12-21_20-01-36_903423_3547/runtime_resources/working_dir_files/s3_fdfde5e4022e5da7010b5648748eefb2033be233/dec17/Industrial_and_Scientific/reference.json Industrial_and_Scientific
+Industrial_and_Scientific 4533 rows match the reference targets
+-- exit 0
+
+$ cp /home/ray/prd2-unc/wd/work/Industrial_and_Scientific/prepare.json /home/ray/prd2-unc-runs/prepare_Industrial_and_Scientific.json
+-- exit 0

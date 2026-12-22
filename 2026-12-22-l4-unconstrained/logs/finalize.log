@@ -1,0 +1,18 @@
+
+$ test -d /home/ray/prd2-unc-runs/Office_Products && cd /home/ray/prd2-unc/vllm-gr && PYTHONPATH=/home/ray/prd2-unc/vllm-gr /home/ray/prd2-unc/venv-gr/bin/python /tmp/ray/session_2026-12-21_20-01-36_903423_3547/runtime_resources/working_dir_files/s3_fdfde5e4022e5da7010b5648748eefb2033be233/analyze.py --split-dir /home/ray/prd2-unc-runs/Office_Products --reference /tmp/ray/session_2026-12-21_20-01-36_903423_3547/runtime_resources/working_dir_files/s3_fdfde5e4022e5da7010b5648748eefb2033be233/dec17/Office_Products/reference.json --catalog /home/ray/prd2-unc/wd/work/Office_Products/catalog/catalog.json --category Office_Products > /home/ray/prd2-unc-runs/Office_Products/analyze.log 2>&1 || echo analyze Office_Products failed or no runs
+-- exit 0
+
+$ test -d /home/ray/prd2-unc-runs/Industrial_and_Scientific && cd /home/ray/prd2-unc/vllm-gr && PYTHONPATH=/home/ray/prd2-unc/vllm-gr /home/ray/prd2-unc/venv-gr/bin/python /tmp/ray/session_2026-12-21_20-01-36_903423_3547/runtime_resources/working_dir_files/s3_fdfde5e4022e5da7010b5648748eefb2033be233/analyze.py --split-dir /home/ray/prd2-unc-runs/Industrial_and_Scientific --reference /tmp/ray/session_2026-12-21_20-01-36_903423_3547/runtime_resources/working_dir_files/s3_fdfde5e4022e5da7010b5648748eefb2033be233/dec17/Industrial_and_Scientific/reference.json --catalog /home/ray/prd2-unc/wd/work/Industrial_and_Scientific/catalog/catalog.json --category Industrial_and_Scientific > /home/ray/prd2-unc-runs/Industrial_and_Scientific/analyze.log 2>&1 || echo analyze Industrial_and_Scientific failed or no runs
+-- exit 0
+
+$ cd /home/ray/prd2-unc && /home/ray/prd2-unc/venv-gr/bin/python -I /tmp/ray/session_2026-12-21_20-01-36_903423_3547/runtime_resources/working_dir_files/s3_fdfde5e4022e5da7010b5648748eefb2033be233/pack_top10.py /home/ray/prd2-unc-runs /home/ray/prd2-unc/wd/work || echo pack failed
+top10.npz.xz 228440 bytes ['Industrial_and_Scientific/gr_none', 'Industrial_and_Scientific/native', 'Office_Products/gr_none', 'Office_Products/native']
+-- exit 0
+
+$ nvidia-smi > /home/ray/prd2-unc-runs/nvidia_smi.txt || true
+-- exit 0
+
+$ git -C /home/ray/prd2-unc/vllm-gr status --porcelain --untracked-files=no > /home/ray/prd2-unc-runs/vllm_gr_status.txt || true
+-- exit 0
+
+$ cd /home/ray && tar --exclude=predictions.json -cJf /tmp/prd2-unc-small.tar.xz prd2-unc-runs && ls -la /tmp/prd2-unc-small.tar.xz

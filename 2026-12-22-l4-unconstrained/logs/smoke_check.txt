@@ -1,0 +1,4 @@
+gr_none rows 16 beams per row [50] tokens per beam [3] invalid 717 unique min 50
+native rows 16 beams per row [50] tokens per beam [3] invalid 714 unique min 50
+smoke agreement: top-10 sets equal 15/16, top-1 equal 16/16
+native smoke loop_wall_s 4.838 token_shapes {'prompt+3': 800}

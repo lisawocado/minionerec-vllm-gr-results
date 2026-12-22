@@ -1,0 +1,23 @@
+{"step": "env_gate", "event": "start", "time": "2026-12-22T04:01:52Z"}
+{"step": "env_gate", "event": "end", "rc": 0, "seconds": 0.3, "time": "2026-12-22T04:01:53Z"}
+{"step": "install_vllm_gr", "event": "start", "time": "2026-12-22T04:01:53Z"}
+{"step": "install_vllm_gr", "event": "end", "rc": 0, "seconds": 45.6, "time": "2026-12-22T04:02:38Z"}
+{"step": "install_native", "event": "start", "time": "2026-12-22T04:02:38Z"}
+{"step": "install_native", "event": "end", "rc": 0, "seconds": 6.7, "time": "2026-12-22T04:02:45Z"}
+{"step": "inputs", "event": "start", "time": "2026-12-22T04:02:45Z"}
+{"step": "inputs", "event": "end", "rc": 0, "seconds": 62.7, "time": "2026-12-22T04:03:48Z"}
+{"step": "smoke", "event": "start", "time": "2026-12-22T04:03:48Z"}
+{"step": "smoke", "event": "end", "rc": 0, "seconds": 219.5, "time": "2026-12-22T04:07:27Z"}
+{"step": "gr_none_Office_Products", "event": "start", "time": "2026-12-22T04:07:27Z"}
+{"step": "gr_none_Office_Products", "event": "end", "rc": 0, "seconds": 185.3, "time": "2026-12-22T04:10:32Z"}
+{"step": "native_Office_Products", "event": "start", "time": "2026-12-22T04:10:32Z"}
+{"step": "native_Office_Products", "event": "end", "rc": 0, "seconds": 1370.1, "time": "2026-12-22T04:33:22Z"}
+{"step": "gr_table_Office_Products", "event": "start", "time": "2026-12-22T04:33:22Z"}
+{"step": "gr_table_Office_Products", "event": "end", "rc": 0, "seconds": 192.0, "time": "2026-12-22T04:36:34Z"}
+{"step": "gr_none_Industrial_and_Scientific", "event": "start", "time": "2026-12-22T04:36:34Z"}
+{"step": "gr_none_Industrial_and_Scientific", "event": "end", "rc": 0, "seconds": 191.9, "time": "2026-12-22T04:39:46Z"}
+{"step": "native_Industrial_and_Scientific", "event": "start", "time": "2026-12-22T04:39:46Z"}
+{"step": "native_Industrial_and_Scientific", "event": "end", "rc": 0, "seconds": 1293.8, "time": "2026-12-22T05:01:20Z"}
+{"step": "gr_table_Industrial_and_Scientific", "event": "start", "time": "2026-12-22T05:01:20Z"}
+{"step": "gr_table_Industrial_and_Scientific", "event": "end", "rc": 0, "seconds": 183.4, "time": "2026-12-22T05:04:24Z"}
+{"step": "finalize", "event": "start", "time": "2026-12-22T05:04:56Z"}

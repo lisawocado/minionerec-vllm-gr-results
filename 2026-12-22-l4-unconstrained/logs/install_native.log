@@ -1,0 +1,28 @@
+
+$ python3 -m uv pip freeze --python /home/ray/prd2-unc/venv-gr/bin/python | grep -viE '^(-e |vllm-gr|vllm_gr|vllm @|vllm==)' > /home/ray/prd2-unc/native-constraints.txt
+Using Python 3.12.16 environment at: venv-gr
+-- exit 0
+
+$ test -x /home/ray/prd2-unc/venv-native/bin/python || python3 -m uv venv -q --python 3.12 /home/ray/prd2-unc/venv-native
+-- exit 0
+
+$ test -f /home/ray/prd2-unc/venv-native/.installed || { python3 -m uv pip install -q --python /home/ray/prd2-unc/venv-native/bin/python "vllm @ https://wheels.vllm.ai/86057816a993ee69884bd171e6dc5def9497b5ac/vllm-0.36.0rc0-cp311-abi3-manylinux_2_28_x86_64.whl#sha256=743da6043c5500f4833b239bca3b1dbed42ed4617b69c72778b6880d2eabde78" -c /home/ray/prd2-unc/native-constraints.txt && touch /home/ray/prd2-unc/venv-native/.installed; }
+-- exit 0
+
+$ python3 -m uv pip check --python /home/ray/prd2-unc/venv-native/bin/python
+Using Python 3.12.16 environment at: venv-native
+Checked 200 packages in 6ms
+All installed packages are compatible
+-- exit 0
+
+$ cd /home/ray/prd2-unc && /home/ray/prd2-unc/venv-native/bin/python -I -c 'import importlib.util as u, vllm, torch, transformers; assert u.find_spec("vllm_gr") is None; print(vllm.__file__, vllm.__version__, torch.__version__, transformers.__version__)' | tee /home/ray/prd2-unc-runs/versions_native.txt
+/home/ray/prd2-unc/venv-native/lib/python3.12/site-packages/vllm/__init__.py 0.36.0rc0 2.14.0+cu130 5.27.1
+-- exit 0
+
+$ python3 -m uv pip freeze --python /home/ray/prd2-unc/venv-native/bin/python > /home/ray/prd2-unc-runs/pip_freeze_venv_native.txt
+Using Python 3.12.16 environment at: venv-native
+-- exit 0
+
+$ python3 -m uv pip freeze --python /home/ray/prd2-unc/venv-gr/bin/python > /home/ray/prd2-unc-runs/pip_freeze_venv_gr.txt
+Using Python 3.12.16 environment at: venv-gr
+-- exit 0

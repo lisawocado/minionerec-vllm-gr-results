@@ -1,0 +1,29 @@
+
+$ python3 -m uv --version >/dev/null 2>&1 || python3 -m pip install -q uv
+-- exit 0
+
+$ test -d /home/ray/prd2-unc/vllm-gr/.git || git clone -q --branch minionerec-accuracy-benchmark https://github.com/lisawocado/vllm-gr /home/ray/prd2-unc/vllm-gr
+-- exit 0
+
+$ git -C /home/ray/prd2-unc/vllm-gr checkout -q 1b7063112d042c1824e7b0814de1048455657d51 && test -z "$(git -C /home/ray/prd2-unc/vllm-gr status --porcelain --untracked-files=no)" && git -C /home/ray/prd2-unc/vllm-gr rev-parse HEAD && git -C /home/ray/prd2-unc/vllm-gr log --oneline -3 | tee /home/ray/prd2-unc-runs/vllm_gr_commit.txt
+1b7063112d042c1824e7b0814de1048455657d51
+1b70631 [Benchmark] MiniOneRec: state the ranking overlap and the 0.36 run settings
+a22f6d4 [Benchmark] MiniOneRec: state what the wall times cover; add the vLLM 0.36 recheck
+b7a539c [Benchmark] MiniOneRec: public accuracy benchmark and recipe
+-- exit 0
+
+$ test -x /home/ray/prd2-unc/venv-gr/bin/python || python3 -m uv venv -q --python 3.12 /home/ray/prd2-unc/venv-gr
+-- exit 0
+
+$ test -f /home/ray/prd2-unc/venv-gr/.installed || { cd /home/ray/prd2-unc/vllm-gr && VLLM_GR_TARGET_DEVICE=cuda python3 -m uv pip install -q --python /home/ray/prd2-unc/venv-gr/bin/python "vllm @ https://wheels.vllm.ai/86057816a993ee69884bd171e6dc5def9497b5ac/vllm-0.36.0rc0-cp311-abi3-manylinux_2_28_x86_64.whl#sha256=743da6043c5500f4833b239bca3b1dbed42ed4617b69c72778b6880d2eabde78" -e '.[dev]' && touch /home/ray/prd2-unc/venv-gr/.installed; }
+-- exit 0
+
+$ python3 -m uv pip check --python /home/ray/prd2-unc/venv-gr/bin/python
+Using Python 3.12.16 environment at: venv-gr
+Checked 229 packages in 7ms
+All installed packages are compatible
+-- exit 0
+
+$ /home/ray/prd2-unc/venv-gr/bin/python -c 'import vllm_gr, vllm, torch, transformers; print(vllm_gr.__file__, vllm.__version__, torch.__version__, transformers.__version__)' | tee /home/ray/prd2-unc-runs/versions_gr.txt
+/home/ray/prd2-unc/vllm-gr/vllm_gr/__init__.py 0.36.0rc0 2.14.0+cu130 5.27.1
+-- exit 0

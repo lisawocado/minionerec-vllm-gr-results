@@ -1,0 +1,58 @@
+{
+ "runner": "native_beam.py (vllm.LLM.beam_search, no vllm_gr)",
+ "started_utc": "2026-12-22T04:39:46Z",
+ "finished_utc": "2026-12-22T05:01:09Z",
+ "category": "Industrial_and_Scientific",
+ "rows": 4533,
+ "rows_requested": 4533,
+ "stopped_over_budget": null,
+ "beam_search_params": {
+  "beam_width": 50,
+  "max_tokens": 3,
+  "ignore_eos": true,
+  "temperature": 0.0,
+  "length_penalty": 0.0
+ },
+ "engine_kwargs": {
+  "model": "/home/ray/prd2-unc/wd/work/Industrial_and_Scientific/model",
+  "max_model_len": 1024,
+  "enable_prefix_caching": true,
+  "max_logprobs": 100,
+  "gpu_memory_utilization": 0.8,
+  "seed": 0
+ },
+ "concurrency": 512,
+ "model": {
+  "architectures": "['Qwen2ForCausalLM']",
+  "architecture": "Qwen2ForCausalLM",
+  "model_impl": "auto",
+  "dtype": "torch.bfloat16",
+  "max_logprobs": "100"
+ },
+ "cache_salt": "row{r}",
+ "rows_reordered": 0,
+ "token_shapes": {
+  "prompt+3": 226650
+ },
+ "versions": {
+  "vllm": "0.36.0rc0",
+  "torch": "2.14.0+cu130",
+  "cuda": "13.0",
+  "transformers": "5.27.1"
+ },
+ "gpu": "NVIDIA L4, 615.71.09",
+ "engine_start_s": 59.19,
+ "warmup_s": 0.42,
+ "loop_wall_s": 1212.332,
+ "chunk_s": [
+  133.22,
+  127.15,
+  130.71,
+  133.07,
+  137.31,
+  141.5,
+  138.71,
+  141.48,
+  127.48
+ ]
+}
