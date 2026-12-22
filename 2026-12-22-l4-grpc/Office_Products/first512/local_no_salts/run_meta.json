@@ -1,0 +1,147 @@
+{
+  "runner": "benchmarks.minionerec.run",
+  "url": null,
+  "started_utc": "2026-12-22T12:21:49Z",
+  "finished_utc": "2026-12-22T12:23:16Z",
+  "category": "Office_Products",
+  "rows": 512,
+  "batch_size": 8,
+  "graph_mode": "graphs, replay observed",
+  "graph_replay": {
+    "label": "graphs, replay observed",
+    "dispatch_deltas": {
+      "prefill_graph_full_dispatches": 64
+    }
+  },
+  "rows_reordered": 0,
+  "versions": {
+    "vllm": "0.36.0rc0",
+    "torch": "2.14.0+cu130",
+    "cuda": "13.0",
+    "transformers": "5.27.1"
+  },
+  "vllm_gr": {
+    "describe": "fe3aed595dc4af63fc5c7698fcc0f47effe0d0b7",
+    "version": "0.36.0rc0.dev507+gfe3aed595dc4"
+  },
+  "gpu": {
+    "name": "NVIDIA L4",
+    "driver": "615.71.09",
+    "cuda_visible_devices": null
+  },
+  "engine_kwargs": {
+    "model": "/home/ray/prd2-grpc/wd/work/Office_Products/model",
+    "attention_config": {
+      "backend": "CUSTOM"
+    },
+    "async_scheduling": true,
+    "enable_prefix_caching": true,
+    "enable_chunked_prefill": false,
+    "max_model_len": 1024,
+    "max_num_batched_tokens": 1024,
+    "max_num_seqs": 50,
+    "max_logprobs": 50,
+    "gpu_memory_utilization": 0.8,
+    "enforce_eager": false,
+    "seed": 0
+  },
+  "gr": {
+    "beam_graph_enabled": true,
+    "beam_batch_sizes": [
+      8
+    ],
+    "worker_decision": true,
+    "beam_width": [
+      50,
+      50,
+      50
+    ],
+    "candidate_width": [
+      50,
+      50,
+      50
+    ],
+    "max_decode_steps": 3,
+    "constraint_mode": "table",
+    "constraint_table": {
+      "path": "/home/ray/prd2-grpc/wd/work/Office_Products/constraint_table.safetensors",
+      "format": "constraint_table_v1",
+      "backend": "cuda",
+      "max_top_k": 50,
+      "digests": {
+        "artifact": "sha256:06ad48a37616ea8ab926ac5e691de780bcc9993d312c25ae7d8fe4c00f35b29d",
+        "tokenizer": "sha256:f942ca3990212c6cdd68b657bf7950dadc4bf421960a429c12bccdee63bfc1ab"
+      }
+    }
+  },
+  "engine_start_s": 66.47,
+  "warmup_s": 11.443,
+  "loop_wall_s": 6.512,
+  "batch_ms": [
+    910.511,
+    80.603,
+    74.774,
+    80.685,
+    74.974,
+    74.447,
+    81.233,
+    75.198,
+    80.754,
+    86.779,
+    83.403,
+    77.282,
+    76.774,
+    76.353,
+    75.882,
+    83.25,
+    75.88,
+    76.038,
+    76.684,
+    80.807,
+    76.166,
+    76.862,
+    82.005,
+    76.832,
+    76.398,
+    75.121,
+    75.799,
+    76.57,
+    75.547,
+    79.895,
+    80.643,
+    81.916,
+    76.365,
+    76.621,
+    76.353,
+    76.814,
+    77.047,
+    77.368,
+    76.155,
+    81.334,
+    80.515,
+    76.568,
+    75.338,
+    81.383,
+    74.722,
+    82.772,
+    76.439,
+    76.293,
+    82.001,
+    81.842,
+    76.31,
+    76.415,
+    75.726,
+    76.946,
+    76.012,
+    80.915,
+    77.127,
+    80.634,
+    75.534,
+    77.172,
+    76.097,
+    75.564,
+    77.606,
+    80.962
+  ],
+  "out_dir": "/home/ray/prd2-grpc-runs/Office_Products/local_nosalt"
+}

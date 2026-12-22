@@ -1,0 +1,142 @@
+{
+  "runner": "benchmarks.minionerec.run",
+  "url": "grpc://127.0.0.1:50051",
+  "started_utc": "2026-12-22T12:24:33Z",
+  "finished_utc": "2026-12-22T12:24:43Z",
+  "category": "Office_Products",
+  "rows": 512,
+  "batch_size": 8,
+  "graph_mode": "graphs enabled, replay not observed",
+  "graph_replay": {
+    "label": "graphs enabled, replay not observed",
+    "dispatch_deltas": {},
+    "error": "NotImplementedError: the gRPC service has no get_gr_beam_graph_runtime_stats; NotImplementedError: the gRPC service has no get_gr_beam_graph_runtime_stats"
+  },
+  "rows_reordered": 0,
+  "versions": {
+    "vllm": "0.36.0rc0",
+    "torch": "2.14.0+cu130",
+    "cuda": "13.0",
+    "transformers": "5.27.1"
+  },
+  "vllm_gr": {
+    "describe": "fe3aed595dc4af63fc5c7698fcc0f47effe0d0b7",
+    "version": "0.36.0rc0.dev507+gfe3aed595dc4"
+  },
+  "gpu": null,
+  "engine_kwargs": {
+    "model": "/home/ray/prd2-grpc/wd/work/Office_Products/model",
+    "attention_config": {
+      "backend": "CUSTOM"
+    },
+    "async_scheduling": true,
+    "enable_prefix_caching": true,
+    "enable_chunked_prefill": false,
+    "max_model_len": 1024,
+    "max_num_batched_tokens": 1024,
+    "max_num_seqs": 50,
+    "max_logprobs": 50,
+    "gpu_memory_utilization": 0.8,
+    "enforce_eager": false,
+    "seed": 0
+  },
+  "gr": {
+    "beam_graph_enabled": true,
+    "beam_batch_sizes": [
+      8
+    ],
+    "worker_decision": true,
+    "beam_width": [
+      50,
+      50,
+      50
+    ],
+    "candidate_width": [
+      50,
+      50,
+      50
+    ],
+    "max_decode_steps": 3,
+    "constraint_mode": "table",
+    "constraint_table": {
+      "path": "/home/ray/prd2-grpc/wd/work/Office_Products/constraint_table.safetensors",
+      "format": "constraint_table_v1",
+      "backend": "cuda",
+      "max_top_k": 50,
+      "digests": {
+        "artifact": "sha256:06ad48a37616ea8ab926ac5e691de780bcc9993d312c25ae7d8fe4c00f35b29d",
+        "tokenizer": "sha256:f942ca3990212c6cdd68b657bf7950dadc4bf421960a429c12bccdee63bfc1ab"
+      }
+    }
+  },
+  "engine_start_s": 0.01,
+  "warmup_s": 0.225,
+  "loop_wall_s": 5.378,
+  "batch_ms": [
+    81.33,
+    86.385,
+    79.978,
+    84.548,
+    79.433,
+    80.284,
+    85.004,
+    78.714,
+    83.504,
+    90.316,
+    85.714,
+    79.486,
+    80.058,
+    79.21,
+    84.897,
+    84.114,
+    80.078,
+    79.345,
+    78.691,
+    84.863,
+    78.717,
+    79.267,
+    85.661,
+    78.694,
+    78.356,
+    79.122,
+    78.762,
+    79.668,
+    78.942,
+    84.107,
+    85.648,
+    82.779,
+    78.58,
+    79.953,
+    80.422,
+    80.295,
+    79.884,
+    80.786,
+    78.223,
+    84.705,
+    85.439,
+    77.979,
+    80.328,
+    82.898,
+    83.88,
+    85.238,
+    78.223,
+    77.979,
+    84.021,
+    87.284,
+    79.726,
+    79.474,
+    79.491,
+    79.436,
+    79.144,
+    84.687,
+    79.96,
+    85.551,
+    79.753,
+    80.405,
+    81.065,
+    79.405,
+    79.702,
+    85.609
+  ],
+  "out_dir": "/home/ray/prd2-grpc-runs/Office_Products/grpc_readme"
+}

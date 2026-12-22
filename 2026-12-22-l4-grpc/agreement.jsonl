@@ -1,0 +1,4 @@
+{"label": "Office_Products, first 512 rows: gRPC vs local without cache salts", "rows": 512, "all_50_same_order": 512, "all_50_same_set": 512, "top10_same_order": 512, "top10_same_set": 512, "top1_same": 512, "max_score_gap_on_equal_rows": 0.0}
+{"label": "Office_Products, first 512 rows: gRPC vs gRPC again, server started with the README command", "rows": 512, "all_50_same_order": 512, "all_50_same_set": 512, "top10_same_order": 512, "top10_same_set": 512, "top1_same": 512, "max_score_gap_on_equal_rows": 0.0}
+{"label": "Office_Products: gRPC vs local (2026-12-22-l4-unconstrained gr_table)", "rows": 4866, "all_50_same_order": 0, "all_50_same_set": 1053, "top10_same_order": 1641, "top10_same_set": 3820, "top1_same": 4787}
+{"label": "Industrial_and_Scientific: gRPC vs local (2026-12-22-l4-unconstrained gr_table)", "rows": 4533, "all_50_same_order": 0, "all_50_same_set": 1208, "top10_same_order": 1722, "top10_same_set": 3652, "top1_same": 4462}
