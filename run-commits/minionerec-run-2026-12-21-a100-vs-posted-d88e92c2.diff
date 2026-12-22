@@ -1,0 +1,150 @@
+diff --git a/benchmarks/minionerec/README.md b/benchmarks/minionerec/README.md
+index 43110e25..57d4ac2b 100644
+--- a/benchmarks/minionerec/README.md
++++ b/benchmarks/minionerec/README.md
+@@ -7,7 +7,8 @@ MiniOneRec's own `evaluate.py` on the same rows.
+ ## Requirements
+ 
+ - A CPU is enough for `prepare.py` and `check_prompts.py`.
+-- vLLM-GR installed from this checkout, with vLLM 0.34.0.
++- vLLM-GR installed from this checkout, with the vLLM version that
++  `vllm_gr/platforms/compat.py` pins.
+ - Disk for one checkpoint folder (`Office_ckpt` holds a `model.safetensors` of about
+   3.6 GB), plus the MiniOneRec checkout. `prepare.py` links the checkpoint files rather
+   than copying them.
+@@ -51,8 +52,10 @@ files at their pinned revision on every run, skipping finished files (the path o
+ `WORKDIR` must not contain `llama` or `gpt2`). It then runs prepare, the prompt check,
+ `run.py`, MiniOneRec's `evaluate.py` and `compare.py`. Results land in
+ `$WORKDIR/out/<category>/`: `full/` for the vLLM-GR run and the report, `reference/` for
+-`evaluate.py`, and `timing.json` with the wall time of each side's whole command
+-(`vllm_gr_run_s`, `evaluate_py_s`), model load included. Report speed separately from
++`evaluate.py`, and `timing.json` with the wall time of each side's command
++(`vllm_gr_run_s` for `run.py`, `evaluate_py_s`), model load included. `evaluate.py`
++builds its prompts and prefix tree inside its run; on the vLLM-GR side `prepare.py`
++builds them beforehand and is not in `vllm_gr_run_s`. Report speed separately from
+ accuracy.
+ 
+ ## convert_catalog.py
+@@ -104,7 +107,7 @@ required.
+ The work folder gets:
+ 
+ - `model/`: links to the checkpoint files and a real `config.json`. The upstream
+-  `config.json` has `"use_cache": null`, which vLLM 0.34 refuses when it loads the model;
++  `config.json` has `"use_cache": null`, which vLLM refuses when it loads the model;
+   the work folder's copy sets it to `true` and changes nothing else. The download is not
+   modified.
+ - `catalog/`: the files of [convert_catalog.py](#convert_catalogpy).
+@@ -251,4 +254,9 @@ and `report.json` and `report.md` (from `compare.py`). `reference/reference.json
+ The two runs score beams by different rules. The Constraint Table backend normalizes
+ each step over the catalog's token-id window and sums 3 terms, one per SID token.
+ `evaluate.py` normalizes over the full vocabulary and sums 5 terms (it adds the newline
+-and EOS). This recipe reports the gap and does not change scoring.
++and EOS). So the two top-10 lists differ on nearly every row even where HR and NDCG
++agree. In the December 21 recheck the top-10 sets differ on 4,862 of 4,866 Office rows
++and 4,474 of 4,533 Industrial rows. On average the two sides share 4.9 of 10 items on
++Office and 6.5 on Industrial, and the top item agrees on 57% and 62% of rows.
++`compare.py` reports metrics only; these counts come from the saved per-row predictions
++of both sides. This recipe does not change scoring.
+diff --git a/benchmarks/minionerec/compare.py b/benchmarks/minionerec/compare.py
+index 5197ce8a..a2abace3 100644
+--- a/benchmarks/minionerec/compare.py
++++ b/benchmarks/minionerec/compare.py
+@@ -35,7 +35,7 @@ from benchmarks.minionerec.ranking_metrics import (
+ )
+ 
+ BOOTSTRAP_RESAMPLES = 10_000
+-# Never changed after a run; the README's "Verdict" section gives the reasons.
++# The margin was never changed after a run; the README's "Verdict" section gives the reasons.
+ MARGIN_PT = 0.5
+ 
+ 
+diff --git a/benchmarks/minionerec/run_recipe.sh b/benchmarks/minionerec/run_recipe.sh
+index 8e53d589..5ce255a2 100755
+--- a/benchmarks/minionerec/run_recipe.sh
++++ b/benchmarks/minionerec/run_recipe.sh
+@@ -75,8 +75,9 @@ echo "== check prompt ids (MiniOneRec environment)"
+   --minionerec-dir "${MR_DIR}" --category "${CATEGORY}" \
+   --prompts "${WORK}/prompts.json" --tokenizer "${WORK}/model"
+ 
+-# Each side's wall time covers its whole command, model load included, measured the
+-# same way; run.py's run_meta.json also times its measured batches alone.
++# Each side's wall time covers its command, model load included. vLLM-GR's leaves out
++# prepare.py above, which builds its prompts and Constraint Table once; evaluate.py
++# builds its own inside its run. run.py's run_meta.json also times its measured batches.
+ echo "== run vLLM-GR"
+ started="$(now)"
+ python -m benchmarks.minionerec.run --work "${WORK}" --out-dir "${OUT}/full"
+diff --git a/docs/models/minionerec.md b/docs/models/minionerec.md
+index 769bacd0..d2afd2e1 100644
+--- a/docs/models/minionerec.md
++++ b/docs/models/minionerec.md
+@@ -28,8 +28,8 @@ item ID, and some SIDs map to two or three items: resolve them with the
+ ## Download the model
+ 
+ Download one checkpoint folder at the revision that `upstream.py` pins.
+-Its `config.json` has `"use_cache": null`, which vLLM 0.34 refuses when it
+-loads the model. The recipe's prepare step therefore serves a work folder that
++Its `config.json` has `"use_cache": null`, which vLLM refuses when it loads
++the model. The recipe's prepare step therefore serves a work folder that
+ links the checkpoint files and sets `use_cache` to `true` in its own copy of
+ `config.json`; the download itself is not changed. See
+ [Prepare](../../benchmarks/minionerec/README.md#prepare).
+@@ -69,9 +69,10 @@ no worse than `evaluate.py` at K=10 by more than 0.5 points.
+ A [nightly GPU test](../../benchmarks/minionerec/README.md#ci-accuracy-gate)
+ holds vLLM-GR's HR@10 and NDCG@10 on both splits to the same margin.
+ 
+-Measured on December 17, 2026 on one NVIDIA A100-SXM4-40GB with vLLM 0.34.0,
+-CUDA graphs on (replay observed), over the full test splits. Differences are
+-in percentage points, vLLM-GR minus `evaluate.py`, with paired 95% intervals:
++Measured on December 17, 2026 on one NVIDIA A100-SXM4-40GB with vLLM 0.34.0
++and vLLM-GR at 1f9364b, CUDA graphs on (replay observed), over the full test
++splits. Differences are in percentage points, vLLM-GR minus `evaluate.py`, with
++paired 95% intervals:
+ 
+ | Split | Rows | Metric | vLLM-GR | `evaluate.py` | Difference |
+ | --- | --- | --- | --- | --- | --- |
+@@ -88,20 +89,39 @@ NDCG@20 -0.25 [-0.50, -0.01]. Both sides return only SIDs from the catalog,
+ with 50 distinct beams on every row. Eager mode changes the top-10 set on about
+ one row in five but moves HR@10 and NDCG@10 by at most 0.04 points.
+ 
++Rechecked on December 21, 2026 with vLLM 0.36.0rc0 and vLLM-GR main at
++3896165, on one NVIDIA A100-SXM4-80GB with CUDA graphs on (replay observed),
++against the same `evaluate.py` results: HR@10 +0.86 [+0.31, +1.42] and
++NDCG@10 +0.53 [+0.24, +0.82] on Office, +0.11 [-0.38, +0.62] and
++-0.08 [-0.33, +0.16] on Industrial, so the verdict holds on both splits. In
++that run every Industrial interval includes zero, K=20 too: HR@20
++-0.49 [-1.06, +0.09].
++
++On vLLM 0.36.0rc0, Qwen2 checkpoints load through vLLM's Transformers backend,
++so this recheck ran different model code from the December 17 run. The recipe
++keeps vLLM's default IR wrapping (`ir_enable_torch_wrap` on). The
++[OneRec CUDA settings](../configuration/README.md#onerec-on-cuda) turn it off to
++stabilize BF16 Beam candidate ordering; MiniOneRec has not been run with it off.
++
+ For context only, the MiniOneRec paper (arXiv 2510.24431, Table 1) reports
+ HR@10 0.1634 and NDCG@10 0.1242 for Office, and 0.1586 and 0.1167 for
+ Industrial, without saying which backbone size produced them. The recipe
+ therefore compares with `evaluate.py` on the same checkpoints and rows.
+ 
+-Speed is reported apart from accuracy. On the same GPU, with a batch size of 8
+-on both sides and model load included, the whole vLLM-GR command took 189 s
+-(Office) and 158 s (Industrial), and `evaluate.py` took 776 s and 725 s.
++Speed is reported apart from accuracy. On the December 17 GPU, with a batch
++size of 8 on both sides and model load included, `run.py` took 189 s (Office)
++and 158 s (Industrial), and `evaluate.py` took 776 s and 725 s. `evaluate.py`
++builds its prompts and prefix tree inside that time. The vLLM-GR side builds
++them beforehand in `prepare.py`, which these times leave out; it took about
++18 s per split in the December 21 recheck. In that recheck (vLLM 0.36.0rc0,
++an 80 GB A100) `run.py` took 220.5 s on Office; `evaluate.py` was not rerun.
+ 
+ Neither side removes items the user has already seen. On these splits the
+ target's SID is already in the user's history in 154 of 4,866 Office rows
+ (3.16%) and 215 of 4,533 Industrial rows (4.74%), and both sides count a hit
+ there like any other.
+ 
+-The two sides rank beams by different scores, so their top-10 lists differ
+-even when the metrics agree. See
++The two sides rank beams by different scores, so their top-10 sets differ on
++nearly every row even though the metrics agree: in the December 21 recheck they
++share 4.9 of 10 items on average on Office and 6.5 on Industrial. See
+ [Why the rankings differ](../../benchmarks/minionerec/README.md#why-the-rankings-differ).

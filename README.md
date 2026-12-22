@@ -15,8 +15,10 @@ is in [`2026-12-21-vllm-0.36/`](2026-12-21-vllm-0.36/README.md). It compares aga
 - Hardware: one NVIDIA A100-SXM4-40GB on Google Colab, driver 580.82.07, CUDA 13.0
   (`environment/nvidia_smi.txt`).
 - vLLM-GR: commit `87584080`, a build of the pull request, vLLM 0.34.0, torch 2.14.0+cu130,
-  Transformers 5.22.2 (`environment/pip_freeze_venv_gr.txt`). The pull request's head differs
-  from this commit only in documentation and one code comment.
+  Transformers 5.22.2 (`environment/pip_freeze_venv_gr.txt`). On December 17 the pull request's
+  head differed from this commit only in documentation and one code comment; it has since been
+  rebased onto vLLM 0.36.0rc0. [`run-commits/`](run-commits/README.md) holds every run commit as a
+  patch.
 - Reference: MiniOneRec's own `evaluate.py`, unmodified, at `AkaliKong/MiniOneRec@0cbd94de`, in
   its own environment (`environment/pip_freeze_venv_ref.txt`), with batch size 8, 50 beams and
   length penalty 0.0.
@@ -50,6 +52,9 @@ unzip minionerec-vllm-gr-results-2026-12-17.zip
 cd minionerec-vllm-gr-results-2026-12-17
 sha256sum -c SHA256SUMS
 ```
+
+The top-level `SHA256SUMS` covers this repository's unpacked copies too; files that are only in
+the zip show as missing there. `run-commits/SHA256SUMS` covers the patches.
 
 ## Result in brief
 

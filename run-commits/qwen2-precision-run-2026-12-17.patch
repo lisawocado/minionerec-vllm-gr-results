@@ -1,0 +1,3212 @@
+From 87584080aee436d3ee2ec4b8c6c90bfc4a15644a Mon Sep 17 00:00:00 2001
+From: "Lisa W." <44722468+lisawocado@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 20:15:26 +0000
+Subject: [PATCH 1/2] [Benchmark] MiniOneRec: public accuracy benchmark and
+ recipe
+
+Add a recipe that runs the public MiniOneRec checkpoints on the Amazon
+Reviews 2018 Office and Industrial test splits through GRLLM.beam_search
+and compares the result with MiniOneRec's own evaluate.py on the same
+rows.
+
+- benchmarks/minionerec/: catalog converter, prepare step (pinned
+  checkpoint and MiniOneRec commit, weight SHA-256, linked checkpoint
+  with use_cache set), prompt-id check against MiniOneRec's data.py,
+  offline runner (beams ranked by score, graph replay counters),
+  calc.py metrics, paired comparison with a pre-registered "no worse
+  than at K=10" verdict, and a one-command script that also records
+  both wall times.
+- tests/e2e/test_minionerec_accuracy_gpu.py: opt-in L4 accuracy gate
+  on both full splits, run nightly on CUDA.
+- docs/models/minionerec.md: model page.
+
+No vLLM-GR runtime code changes.
+
+Signed-off-by: Lisa W. <44722468+lisawocado@users.noreply.github.com>
+---
+ .buildkite/test-cuda-nightly.yml              |  15 +
+ NOTICE                                        |  16 +
+ benchmarks/README.md                          |   1 +
+ benchmarks/minionerec/README.md               | 254 ++++++++++++++
+ benchmarks/minionerec/__init__.py             |   2 +
+ benchmarks/minionerec/check_prompts.py        |  74 ++++
+ benchmarks/minionerec/compare.py              | 210 +++++++++++
+ benchmarks/minionerec/convert_catalog.py      |  67 ++++
+ benchmarks/minionerec/prepare.py              | 140 ++++++++
+ benchmarks/minionerec/prompts.py              |  43 +++
+ benchmarks/minionerec/ranking_metrics.py      |  93 +++++
+ benchmarks/minionerec/run.py                  | 332 ++++++++++++++++++
+ benchmarks/minionerec/run_recipe.sh           | 106 ++++++
+ benchmarks/minionerec/upstream.py             | 123 +++++++
+ docs/.nav.yml                                 |   1 +
+ docs/contributing/ci/benchmark_acceptance.md  |   1 +
+ docs/models/minionerec.md                     |  76 ++++
+ tests/baseline/minionerec_accuracy.json       |  28 ++
+ tests/benchmarks/minionerec/__init__.py       |   2 +
+ .../minionerec/test_check_prompts.py          |  80 +++++
+ tests/benchmarks/minionerec/test_compare.py   | 225 ++++++++++++
+ .../minionerec/test_convert_catalog.py        |  58 +++
+ tests/benchmarks/minionerec/test_prepare.py   | 143 ++++++++
+ tests/benchmarks/minionerec/test_prompts.py   |  44 +++
+ .../minionerec/test_ranking_metrics.py        | 101 ++++++
+ tests/benchmarks/minionerec/test_run.py       | 221 ++++++++++++
+ tests/benchmarks/minionerec/test_upstream.py  | 143 ++++++++
+ tests/e2e/minionerec_accuracy_gate.py         |  68 ++++
+ tests/e2e/test_minionerec_accuracy_gate.py    |  81 +++++
+ tests/e2e/test_minionerec_accuracy_gpu.py     |  89 +++++
+ 30 files changed, 2837 insertions(+)
+ create mode 100644 benchmarks/minionerec/README.md
+ create mode 100644 benchmarks/minionerec/__init__.py
+ create mode 100644 benchmarks/minionerec/check_prompts.py
+ create mode 100644 benchmarks/minionerec/compare.py
+ create mode 100644 benchmarks/minionerec/convert_catalog.py
+ create mode 100644 benchmarks/minionerec/prepare.py
+ create mode 100644 benchmarks/minionerec/prompts.py
+ create mode 100644 benchmarks/minionerec/ranking_metrics.py
+ create mode 100644 benchmarks/minionerec/run.py
+ create mode 100755 benchmarks/minionerec/run_recipe.sh
+ create mode 100644 benchmarks/minionerec/upstream.py
+ create mode 100644 docs/models/minionerec.md
+ create mode 100644 tests/baseline/minionerec_accuracy.json
+ create mode 100644 tests/benchmarks/minionerec/__init__.py
+ create mode 100644 tests/benchmarks/minionerec/test_check_prompts.py
+ create mode 100644 tests/benchmarks/minionerec/test_compare.py
+ create mode 100644 tests/benchmarks/minionerec/test_convert_catalog.py
+ create mode 100644 tests/benchmarks/minionerec/test_prepare.py
+ create mode 100644 tests/benchmarks/minionerec/test_prompts.py
+ create mode 100644 tests/benchmarks/minionerec/test_ranking_metrics.py
+ create mode 100644 tests/benchmarks/minionerec/test_run.py
+ create mode 100644 tests/benchmarks/minionerec/test_upstream.py
+ create mode 100644 tests/e2e/minionerec_accuracy_gate.py
+ create mode 100644 tests/e2e/test_minionerec_accuracy_gate.py
+ create mode 100644 tests/e2e/test_minionerec_accuracy_gpu.py
+
+diff --git a/.buildkite/test-cuda-nightly.yml b/.buildkite/test-cuda-nightly.yml
+index 3302f5ed..f5cf9953 100644
+--- a/.buildkite/test-cuda-nightly.yml
++++ b/.buildkite/test-cuda-nightly.yml
+@@ -108,6 +108,21 @@ steps:
+         artifact_paths:
+           - generated_data/benchmark_v1/onerec-results.*/**/*.json
+ 
++      - label: "MiniOneRec Amazon Accuracy Test"
++        key: l4-gpu-minionerec-accuracy
++        depends_on: upload-cuda-nightly-pipeline
++        timeout_in_minutes: 60
++        mirror_hardwares: l4_1
++        env:
++          MINIONEREC_ACCURACY_OUTPUT_DIR: minionerec_accuracy_results
++        command: >-
++          pytest
++          --run-slow --strict-test-levels --durations=10 -sv -m 'l4 and gpu_test'
++          tests/e2e/test_minionerec_accuracy_gpu.py
++        artifact_paths:
++          - "minionerec_accuracy_results/**/gate.json"
++          - "minionerec_accuracy_results/**/run_meta.json"
++
+       - label: "GPU E2E Offline Benchmark Matrix"
+         key: gpu-e2e-benchmark
+         depends_on: upload-cuda-nightly-pipeline
+diff --git a/NOTICE b/NOTICE
+index 5b4ba56f..6baa681c 100644
+--- a/NOTICE
++++ b/NOTICE
+@@ -91,6 +91,22 @@ is not changed by a source header:
+ These notices concern the imported code and template; they do not
+ grant rights to external evaluation datasets referenced by that code.
+ 
++MiniOneRec prompt and metric code
++--------------------------------------
++Upstream: https://github.com/AkaliKong/MiniOneRec
++Revision: 0cbd94de9ea58c59a6b05d4d1dbda7edf8d5b3b1
++Copyright contributors to the MiniOneRec project
++License: Apache License, Version 2.0 (see LICENSE)
++
++Local files adapted from MiniOneRec. Paths on the left are under
++benchmarks/minionerec/; paths on the right are upstream:
++  prompts.py          data.py (BaseDataset.generate_prompt,
++                      EvalSidDataset.get_history and pre, Tokenizer.encode)
++  ranking_metrics.py  calc.py
++
++These notices concern the adapted code; they do not grant rights to the
++Amazon review data or to model checkpoints used with that code.
++
+ SMG gRPC schemas and generated bindings
+ --------------------------------------
+ Schema package: smg-grpc-proto==0.4.6
+diff --git a/benchmarks/README.md b/benchmarks/README.md
+index 02b83728..bfd2667b 100644
+--- a/benchmarks/README.md
++++ b/benchmarks/README.md
+@@ -7,6 +7,7 @@ Follow the [GR dispatch setup](../docs/cli/README.md#enable-gr-dispatch) to run
+ | Directory | Workloads | Guides |
+ | --- | --- | --- |
+ | `beam_search/` | `beam-performance`, `beam-performance-ab`, `beam-recall` | [Benchmark guides](../docs/benchmarking/README.md#choose-a-benchmark), [Recall gate](../docs/contributing/ci/benchmark_acceptance.md#gpu-five-task-recall) |
++| `minionerec/` | MiniOneRec Office and Industrial accuracy comparison with MiniOneRec's `evaluate.py`; run by its own recipe, not a `vllm bench --gr` workload | [MiniOneRec recipe](minionerec/README.md) |
+ | `open_one_rec/` | `open-one-rec` throughput, `ab-offline` cold/warm latency, OneRec accuracy, dataset and catalog tools | [OneRec benchmarks](../docs/benchmarking/README.md), [Offline A/B](../tools/AB_Tests/README.md), [Accuracy](../docs/benchmarking/accuracy.md), [Catalog tools](open_one_rec/tools/README.md) |
+ | `qwen/` | `qwen-v1` offline Beam performance and profiling | [Qwen benchmark](qwen/README.md) |
+ 
+diff --git a/benchmarks/minionerec/README.md b/benchmarks/minionerec/README.md
+new file mode 100644
+index 00000000..c369b0e2
+--- /dev/null
++++ b/benchmarks/minionerec/README.md
+@@ -0,0 +1,254 @@
++# MiniOneRec accuracy recipe
++
++This folder measures HR@K and NDCG@K of the public MiniOneRec Office and
++Industrial checkpoints on vLLM-GR's Constraint Table path, and compares them with
++MiniOneRec's own `evaluate.py` on the same rows.
++
++## Requirements
++
++- A CPU is enough for `prepare.py` and `check_prompts.py`.
++- vLLM-GR installed from this checkout, with vLLM 0.34.0.
++- Disk for one checkpoint folder (`Office_ckpt` holds a `model.safetensors` of about
++  3.6 GB), plus the MiniOneRec checkout. `prepare.py` links the checkpoint files rather
++  than copying them.
++- For the prompt check and the reference run: a second environment with MiniOneRec's pins
++  (no vLLM), because `check_prompts.py` imports MiniOneRec's own `data.py` and `evaluate.py`
++  runs there on the GPU. MiniOneRec's pinned
++  libraries are older than vLLM-GR's, so use a separate Python 3.12 environment:
++
++```bash
++uv venv --python 3.12 /path/to/venv-ref
++uv pip install --python /path/to/venv-ref/bin/python \
++  torch==2.6.0 transformers==4.57.1 tokenizers==0.22.1 accelerate==1.10.1 \
++  bitsandbytes==0.48.1 numpy==1.26.3 pandas==2.2.2 fire==0.7.1 tqdm==4.67.1
++```
++
++The pins live in `upstream.py`:
++
++- MiniOneRec `0cbd94de9ea58c59a6b05d4d1dbda7edf8d5b3b1`
++  (<https://github.com/AkaliKong/MiniOneRec>)
++- Hugging Face `kkknight/MiniOneRec` revision
++  `365a03fc6601ed36abd69cc9a0a59025a3d31cdc`
++
++Categories are `Office_Products` (checkpoint folder `Office_ckpt`) and
++`Industrial_and_Scientific` (`Industrial_ckpt`). `upstream.py` also pins the SHA-256 of
++each `model.safetensors`, and lists the files a checkpoint folder needs to load; the
++folders' training leftovers (RNG states, scheduler, trainer state, a DeepSpeed script)
++are not downloaded.
++
++## One command
++
++```bash
++REF_PYTHON=/path/to/venv-ref/bin/python \
++  benchmarks/minionerec/run_recipe.sh Office_Products "$WORKDIR"
++```
++
++`CATEGORY` is `Office_Products` or `Industrial_and_Scientific`. Run it from the
++vLLM-GR environment on a CUDA GPU. `REF_PYTHON` is the python of the MiniOneRec
++environment (see [Requirements](#requirements)); use an absolute path. The script clones
++MiniOneRec at its pin into `WORKDIR` if it is not there yet, and downloads the checkpoint
++files at their pinned revision on every run, skipping finished files (the path of
++`WORKDIR` must not contain `llama` or `gpt2`). It then runs prepare, the prompt check,
++`run.py`, MiniOneRec's `evaluate.py` and `compare.py`. Results land in
++`$WORKDIR/out/<category>/`: `full/` for the vLLM-GR run and the report, `reference/` for
++`evaluate.py`, and `timing.json` with the wall time of each side's whole command
++(`vllm_gr_run_s`, `evaluate_py_s`), model load included. Report speed separately from
++accuracy.
++
++## convert_catalog.py
++
++Convert a MiniOneRec item info file into the SID catalog JSON that the
++`tools/constraints/` scripts compile into Constraint Tables.
++
++This is separate from `benchmarks/open_one_rec/tools/convert_catalog.py`, which reads
++OpenOneRec's integer SID keys. MiniOneRec's info files already hold `<a_i><b_j><c_k>`
++SIDs, one item per line as `SID<TAB>title<TAB>item_id`. Items that share a SID are
++written to the catalog once.
++
++From the repository root:
++
++```bash
++python -m benchmarks.minionerec.convert_catalog \
++  --info /path/to/MiniOneRec/data/Amazon/info/Office_Products_5_2016-10-2018-11.txt \
++  --output-dir /path/to/output
++```
++
++The output directory gets four files:
++
++- `catalog.json`: unique `["<a_i>", "<b_j>", "<c_k>"]` lists, sorted by SID.
++- `constraint_triples.json`: the triples document built from the catalog.
++- `sid_to_items.json`: `{sid: [item_id, ...]}` in info-file order.
++- `catalog_report.json`: item and SID counts and the SHA-256 of the info file.
++
++HR is at SID level: some SIDs map to two or three items, listed in
++`sid_to_items.json`. A malformed or blank line, or an empty file, stops the run with
++an error naming the file and line.
++
++## Prepare
++
++`prepare.py` needs no GPU. It exits unless the MiniOneRec checkout is at the pin with no
++changed tracked file and `model.safetensors` has the pinned SHA-256. It then links the
++checkpoint files into the work folder, converts the item info file into the catalog,
++checks every SID token is one vocabulary entry, builds the Constraint Table and writes the
++prompt token ids of every test row.
++
++```bash
++python -m benchmarks.minionerec.prepare \
++  --minionerec-dir /path/to/MiniOneRec --hf-dir /path/to/hf \
++  --category Office_Products --work /path/to/work/Office_Products
++```
++
++`--hf-dir` is the folder that holds `Office_ckpt` or `Industrial_ckpt`. All four flags are
++required.
++
++The work folder gets:
++
++- `model/`: links to the checkpoint files and a real `config.json`. The upstream
++  `config.json` has `"use_cache": null`, which vLLM 0.34 refuses when it loads the model;
++  the work folder's copy sets it to `true` and changes nothing else. The download is not
++  modified.
++- `catalog/`: the files of [convert_catalog.py](#convert_catalogpy).
++- `constraint_table.safetensors`: the Constraint Table.
++- `prompts.json`: `{"category", "rows": [{"row", "prompt_ids", "target"}, ...]}` for every
++  test row, in CSV order. `prompts.py` ports MiniOneRec's prompt template and tokenization.
++- `prepare.json`: the pins, row count, `window` (inclusive `[min_id, max_id]` of the SID
++  token ids), whether `use_cache` was patched, the catalog report and the SHA-256 digests
++  of the table, the tokenizer, `prompts.json` and the weights.
++
++## Prompt check
++
++The recipe builds its prompts itself, so check them against the ones MiniOneRec's
++`evaluate.py` feeds the model. `check_prompts.py` imports MiniOneRec's own `data.py`
++(`EvalSidDataset`), so run it with MiniOneRec's python, from the vLLM-GR repository root:
++
++```bash
++/path/to/venv-ref/bin/python -m benchmarks.minionerec.check_prompts \
++  --minionerec-dir /path/to/MiniOneRec --category Office_Products \
++  --prompts /path/to/work/Office_Products/prompts.json \
++  --tokenizer /path/to/work/Office_Products/model
++```
++
++It compares all rows and prints `OK: N of N prompts identical`, or the number of
++differing prompts and up to five rows, and exits 1.
++
++## Run
++
++```bash
++python -m benchmarks.minionerec.run --work /path/to/work/Office_Products --out-dir /path/to/out
++```
++
++`run.py` reads the work folder that `prepare` wrote and calls `GRLLM.beam_search`
++on the Constraint Table path (beam width 50, three steps). It needs a CUDA GPU with
++compute capability 8.0 or higher. It owns every engine setting. Flags: `--work` and
++`--out-dir` (required); `--limit N` runs the first N rows; `--batch-size` (default 8,
++1 to 8); `--enforce-eager`; `--max-model-len` (default 1024); `--gpu-memory-utilization`
++(default 0.8).
++
++It writes `predictions.json` and `run_meta.json`. In `predictions.json`, `output` and
++`predict` are as in MiniOneRec's `evaluate.py` output, and each row also has `row`, `ids`,
++`scores`, `invalid`, `unique` and `reordered`. The beams of a row are ranked by score
++(`cum_logprob`), highest first, keeping the engine's order for equal scores; `reordered`
++says whether that ranking differs from the order the engine returned them in.
++
++`run_meta.json` has the versions, GPU and driver, engine settings, UTC times, timings,
++`rows_reordered`, and the graph evidence. `graph_mode` is `eager`, `graphs enabled, replay
++not observed`, or `graphs, replay observed`. Replay counts as observed only when the
++engine's Beam graph dispatch counters (`get_gr_beam_graph_runtime_stats`) grew during the
++measured batches; `graph_replay.dispatch_deltas` lists the counters that changed.
++
++`ranking_metrics.py` is a port of MiniOneRec's `calc.py`: HR@K and NDCG@K for
++K in 1, 3, 5, 10, 20, 50.
++
++## Reference run
++
++The reference is MiniOneRec's own `evaluate.py`, unmodified, on the same checkpoint
++folder. It runs in the MiniOneRec environment described under
++[Requirements](#requirements); the commands below assume it is at `/path/to/venv-ref`, and
++use the folder layout of `run_recipe.sh` under `WORKDIR` (`MiniOneRec/`, `hf/$CKPT`, `work/$CATEGORY`, `out/$CATEGORY`).
++
++`evaluate.py` loads the original checkpoint folder (`$WORKDIR/hf/$CKPT`, `use_cache`
++untouched), not the patched copy under `work/`. The path of that folder must not
++contain `llama` or `gpt2`, which change how `evaluate.py` builds its constraint tree.
++Run it from inside the MiniOneRec checkout; it writes its result file only at the end,
++so create the output folder first:
++
++```bash
++mkdir -p "$WORKDIR/out/$CATEGORY/reference"
++cd "$WORKDIR/MiniOneRec"
++/path/to/venv-ref/bin/python evaluate.py \
++  --base_model "$WORKDIR/hf/$CKPT" \
++  --info_file "data/Amazon/info/${CATEGORY}_5_2016-10-2018-11.txt" \
++  --category "$CATEGORY" \
++  --test_data_path "data/Amazon/test/${CATEGORY}_5_2016-10-2018-11.csv" \
++  --result_json_data "$WORKDIR/out/$CATEGORY/reference/reference.json" \
++  --batch_size 8 --num_beams 50 --max_new_tokens 256 --length_penalty 0.0
++```
++
++`CKPT` is `Office_ckpt` or `Industrial_ckpt`.
++
++## Compare
++
++```bash
++python -m benchmarks.minionerec.compare \
++  --candidate "$WORKDIR/out/$CATEGORY/full/predictions.json" \
++  --reference "$WORKDIR/out/$CATEGORY/reference/reference.json" \
++  --catalog "$WORKDIR/work/$CATEGORY/catalog/catalog.json" \
++  --category "$CATEGORY" --out-dir "$WORKDIR/out/$CATEGORY/full"
++```
++
++`compare.py` pairs the rows (by `row`, else by position), refuses on the first row
++whose target differs, scores both sides with `ranking_metrics.py`, and reports the
++paired difference (candidate minus reference) at each K with a 95% bootstrap interval
++(10,000 resamples; one seeded generator per metric, seed i for the i-th metric, HR then
++NDCG in K order: seeds 0-11 with 50 beams). It counts the SIDs
++outside the catalog on each side and the fewest beams in any row, and gives one
++[verdict](#verdict). A `--limit` run compares against a full reference on the rows it
++ran.
++
++## Verdict
++
++`noninferior_at_10` is true when vLLM-GR is no worse than `evaluate.py` at K=10 by more
++than the margin: the lower 95% bounds of the HR@10 and NDCG@10 differences must both be
++above `-margin` (`--margin-pt`, default 0.5 points). Otherwise the report says "not shown".
++
++- The rule and its margin were fixed before the measured runs, and are not changed after
++  one.
++- K=10 is the largest K that the MiniOneRec paper reports. The report still gives every
++  K with its interval.
++- 0.5 points is about 3% of the HR@10 these checkpoints reach on these splits.
++- The verdict is one-sided on purpose: the two sides score beams by different rules
++  ([below](#why-the-rankings-differ)), so a difference in either direction is expected
++  and reported, and vLLM-GR scoring higher is not a claim of better accuracy.
++
++## CI accuracy gate
++
++The [nightly GPU test](../../tests/e2e/test_minionerec_accuracy_gpu.py) runs `prepare.py`
++and `run.py` on both full test splits. It does not run `evaluate.py`: each HR@10 and
++NDCG@10 must reach the `evaluate.py` value in the
++[baseline](../../tests/baseline/minionerec_accuracy.json) minus the same 0.5 points.
++Equality passes. The test also checks the row count and the `prompts.json` digest, and
++it fails on any SID outside the catalog, any row with fewer than 50 distinct beams, or
++graph replay that was not observed. It needs `MINIONEREC_ACCURACY_OUTPUT_DIR`:
++
++```bash
++MINIONEREC_ACCURACY_OUTPUT_DIR=minionerec_accuracy_results \
++  pytest -sv --run-slow --strict-test-levels \
++  -m 'l4 and gpu_test' tests/e2e/test_minionerec_accuracy_gpu.py
++```
++
++Set `MINIONEREC_DIR` to use an existing MiniOneRec checkout at the pin instead of a
++shallow fetch. Each category writes `run_meta.json`, `predictions.json` and `gate.json`
++under the output folder.
++
++## Outputs
++
++In `$WORKDIR/out/<category>/full/`: `predictions.json`, `run_meta.json` (from `run.py`),
++and `report.json` and `report.md` (from `compare.py`). `reference/reference.json` is
++`evaluate.py`'s result, and `timing.json` holds both wall times.
++
++## Why the rankings differ
++
++The two runs score beams by different rules. The Constraint Table backend normalizes
++each step over the catalog's token-id window and sums 3 terms, one per SID token.
++`evaluate.py` normalizes over the full vocabulary and sums 5 terms (it adds the newline
++and EOS). This recipe reports the gap and does not change scoring.
+diff --git a/benchmarks/minionerec/__init__.py b/benchmarks/minionerec/__init__.py
+new file mode 100644
+index 00000000..2620989e
+--- /dev/null
++++ b/benchmarks/minionerec/__init__.py
+@@ -0,0 +1,2 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM-GR project
+diff --git a/benchmarks/minionerec/check_prompts.py b/benchmarks/minionerec/check_prompts.py
+new file mode 100644
+index 00000000..03dfb1f0
+--- /dev/null
++++ b/benchmarks/minionerec/check_prompts.py
+@@ -0,0 +1,74 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM-GR project
++
++"""Check that the recipe's prompt token ids equal those of MiniOneRec's ``evaluate.py``.
++
++Run from the vLLM-GR repository root with MiniOneRec's own python (transformers, no
++vLLM)::
++
++    python -m benchmarks.minionerec.check_prompts --minionerec-dir MiniOneRec \\
++        --category Office_Products --prompts work/prompts.json --tokenizer work/model
++
++``evaluate.py``'s ids come from ``EvalSidDataset`` in MiniOneRec's own ``data.py``.
++Prints ``OK: N of N prompts identical`` and exits 0, or the count and up to 5 rows and
++exits 1.
++"""
++
++import argparse
++import importlib
++import json
++import sys
++from collections.abc import Sequence
++from pathlib import Path
++
++from transformers import AutoTokenizer
++
++from benchmarks.minionerec import upstream
++
++MAX_SHOWN = 5
++
++
++def reference_prompt_ids(minionerec_dir: Path, category: str, tokenizer: object) -> list[list[int]]:
++    """Prompt ids of every test row, as ``evaluate.py`` builds them."""
++    sys.path.insert(0, str(minionerec_dir.resolve()))
++    try:
++        data = importlib.import_module("data")
++    finally:
++        sys.path.pop(0)
++    dataset = data.EvalSidDataset(
++        train_file=str(upstream.eval_csv_path(minionerec_dir, category)),
++        tokenizer=tokenizer,
++        max_len=2560,
++        test=True,
++        K=0,
++        seed=42,
++    )
++    return [list(dataset[i]["input_ids"]) for i in range(len(dataset))]
++
++
++def main(argv: Sequence[str] | None = None) -> int:
++    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
++    parser.add_argument("--minionerec-dir", type=Path, required=True)
++    parser.add_argument("--category", choices=sorted(upstream.CATEGORIES), required=True)
++    parser.add_argument("--prompts", type=Path, required=True)
++    parser.add_argument("--tokenizer", type=Path, required=True)
++    args = parser.parse_args(argv)
++
++    ours = [r["prompt_ids"] for r in json.loads(args.prompts.read_text(encoding="utf-8"))["rows"]]
++    tokenizer = AutoTokenizer.from_pretrained(str(args.tokenizer))
++    theirs = reference_prompt_ids(args.minionerec_dir, args.category, tokenizer)
++    if len(ours) != len(theirs):
++        print(f"MISMATCH: {len(ours)} prompts in {args.prompts}, {len(theirs)} in MiniOneRec")
++        return 1
++    bad = [i for i, (a, b) in enumerate(zip(ours, theirs)) if a != b]
++    if bad:
++        print(f"MISMATCH: {len(bad)} of {len(ours)} prompts differ")
++        for i in bad[:MAX_SHOWN]:
++            print(f"  row {i}: {len(ours[i])} ids here, {len(theirs[i])} in MiniOneRec")
++        return 1
++    print(f"OK: {len(ours)} of {len(ours)} prompts identical")
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/benchmarks/minionerec/compare.py b/benchmarks/minionerec/compare.py
+new file mode 100644
+index 00000000..08b57119
+--- /dev/null
++++ b/benchmarks/minionerec/compare.py
+@@ -0,0 +1,210 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM-GR project
++
++"""Compare a vLLM-GR run with MiniOneRec's ``evaluate.py`` output on the same rows.
++
++The candidate is ``run.py``'s ``predictions.json`` (rows carry ``row``); the reference is
++``evaluate.py``'s result file (indexed by position). Rows are paired, refused when a
++target differs, and scored with ``ranking_metrics``. The report holds each side's metrics,
++paired differences (candidate minus reference) with 95% bootstrap intervals, and one
++verdict, ``noninferior_at_10``: the candidate is no worse than the reference at K=10 when
++the lower bounds of both the HR@10 and the NDCG@10 difference are above ``-margin``.
++
++Usage::
++
++    python -m benchmarks.minionerec.compare --candidate predictions.json \\
++        --reference reference.json --catalog catalog.json \\
++        --category Office_Products --out-dir out
++"""
++
++import argparse
++import json
++from collections.abc import Sequence
++from pathlib import Path
++from typing import Any
++
++import numpy as np
++
++from benchmarks.baseline import write_json
++from benchmarks.minionerec.ranking_metrics import (
++    TOPK,
++    clean_prediction,
++    clean_target,
++    evaluate_rows,
++    row_scores,
++)
++
++BOOTSTRAP_RESAMPLES = 10_000
++# Fixed before the measured runs; the README's "Verdict" section gives the reasons.
++MARGIN_PT = 0.5
++
++
++def pair_rows(candidate: list[dict], reference: list[dict]) -> list[tuple[dict, dict]]:
++    """Pair each candidate row with its reference row, refusing any mismatch."""
++    labelled = ["row" in cand for cand in candidate]
++    if any(labelled) and not all(labelled):
++        raise ValueError(
++            f"entry {labelled.index(False)}: no 'row' key, but other entries have one;"
++            " rows are paired by 'row' or all by position, not a mix"
++        )
++    pairs: list[tuple[dict, dict]] = []
++    seen: set[int] = set()
++    for position, cand in enumerate(candidate):
++        r = cand.get("row", position)
++        if isinstance(r, bool) or not isinstance(r, int):
++            raise ValueError(f"row {r!r} (entry {position}): the row label is not an integer")
++        if r < 0:
++            raise ValueError(f"row {r} (entry {position}): negative row label")
++        if r in seen:
++            raise ValueError(f"row {r} (entry {position}): duplicate row label")
++        seen.add(r)
++        if r >= len(reference):
++            raise ValueError(f"row {r}: not in the reference ({len(reference)} rows)")
++        ref = reference[r]
++        cand_target, ref_target = clean_target(cand["output"]), clean_target(ref["output"])
++        if cand_target != ref_target:
++            raise ValueError(
++                f"row {r}: targets differ (candidate {cand_target!r}, reference {ref_target!r});"
++                " the files are not from the same split or are out of step"
++            )
++        pairs.append((cand, ref))
++    return pairs
++
++
++def bootstrap_ci(
++    diffs: Sequence[float], *, resamples: int = BOOTSTRAP_RESAMPLES, seed: int = 0
++) -> tuple[float, float]:
++    """2.5 and 97.5 percentiles of the means of ``resamples`` seeded resamples."""
++    values = np.asarray(diffs, dtype=np.float64)
++    n = len(values)
++    if n == 0:
++        raise ValueError("no values to resample")
++    rng = np.random.default_rng(seed)
++    means = np.empty(resamples)
++    chunk = max(1, 4_000_000 // n)
++    for start in range(0, resamples, chunk):
++        stop = min(start + chunk, resamples)
++        idx = rng.integers(0, n, size=(stop - start, n))
++        means[start:stop] = values[idx].mean(axis=1)
++    lo, hi = np.percentile(means, [2.5, 97.5])
++    return float(lo), float(hi)
++
++
++def compare(
++    candidate: list[dict],
++    reference: list[dict],
++    *,
++    catalog: set[str],
++    margin_pt: float = MARGIN_PT,
++    category: str,
++) -> dict[str, Any]:
++    """Metrics for both sides, paired differences and the K=10 verdict."""
++    for name, side_rows in (("candidate", candidate), ("reference", reference)):
++        if not side_rows:
++            raise ValueError(f"the {name} file is empty")
++    pairs = pair_rows(candidate, reference)
++    targets = [clean_target(c["output"]) for c, _ in pairs]
++    lists = {
++        "candidate": [[clean_prediction(s) for s in c["predict"]] for c, _ in pairs],
++        "reference": [[clean_prediction(s) for s in r["predict"]] for _, r in pairs],
++    }
++    stats = {side: evaluate_rows(p, targets, catalog) for side, p in lists.items()}
++    # Score the K values both sides can reach; a shorter row cannot hit beyond its length.
++    longest = min(s["max_beams"] for s in stats.values())
++    ks = [k for k in TOPK if k <= longest]
++    if 10 not in ks:
++        raise ValueError(f"no K=10 common to both sides (most beams in any row: {longest})")
++    rows = {side: [row_scores(p, t, ks) for p, t in zip(ps, targets)] for side, ps in lists.items()}
++    report: dict[str, Any] = {
++        "category": category,
++        "candidate_rows": len(candidate),
++        "reference_rows": len(reference),
++        "paired_rows": len(pairs),
++        "ks": ks,
++        "margin_pt": margin_pt,
++    }
++    for side, ps in lists.items():
++        report[side] = {
++            "rows": stats[side]["rows"],
++            "invalid_sids_all": sum(s not in catalog for p in ps for s in p),
++            "min_beams": stats[side]["min_beams"],
++            "cc_not_in_catalog": stats[side]["not_in_catalog"],
++            # sum() of the per-row scores, the same arithmetic as the paired differences below
++            **{key: sum(row[key] for row in rows[side]) / len(pairs) for key in rows[side][0]},
++        }
++    diff: dict[str, Any] = {}
++    # One seed per metric, in this order: the report numbers depend on it.
++    for seed, key in enumerate(f"{name}@{k}" for name in ("HR", "NDCG") for k in ks):
++        d = [c[key] - r[key] for c, r in zip(rows["candidate"], rows["reference"])]
++        diff[key] = {
++            "candidate": report["candidate"][key],
++            "reference": report["reference"][key],
++            "mean": sum(d) / len(d),
++            "ci95": list(bootstrap_ci(d, seed=seed)),
++        }
++    margin = margin_pt / 100.0
++    report["diff"] = diff
++    report["noninferior_at_10"] = all(diff[k]["ci95"][0] > -margin for k in ("HR@10", "NDCG@10"))
++    return report
++
++
++def render_markdown(report: dict[str, Any]) -> str:
++    """One table and the verdict line, as ASCII Markdown."""
++    c, r = report["candidate"], report["reference"]
++    lines = [
++        f"# MiniOneRec comparison: {report['category']},"
++        f" {report['paired_rows']} of {report['reference_rows']} reference rows paired",
++        "",
++        "Differences are in percentage points, candidate minus reference; intervals are 95% percentile bootstrap"
++        f" ({BOOTSTRAP_RESAMPLES:,} resamples) of the paired differences. Invalid SIDs over all"
++        f" beams: candidate {c['invalid_sids_all']}, reference {r['invalid_sids_all']}."
++        f" Fewest beams in any row: candidate {c['min_beams']}, reference {r['min_beams']}.",
++        "",
++        "| Metric | Reference | Candidate | Diff (pt) | 95% CI (pt) |",
++        "| --- | --- | --- | --- | --- |",
++    ]
++    for key, d in report["diff"].items():
++        lo, hi = d["ci95"]
++        lines.append(
++            f"| {key} | {d['reference']:.4f} | {d['candidate']:.4f} | {d['mean'] * 100:+.2f} |"
++            f" [{lo * 100:+.2f}, {hi * 100:+.2f}] |"
++        )
++    verdict = "yes" if report["noninferior_at_10"] else "not shown"
++    margin = report["margin_pt"]
++    lines += [
++        "",
++        f"No worse than the reference at K=10 by more than {margin} points (lower 95% bounds"
++        f" of the HR@10 and NDCG@10 differences both above -{margin}): {verdict}",
++        "",
++    ]
++    return "\n".join(lines)
++
++
++def main(argv: Sequence[str] | None = None) -> int:
++    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
++    parser.add_argument("--candidate", type=Path, required=True, help="run.py predictions.json")
++    parser.add_argument("--reference", type=Path, required=True, help="evaluate.py result file")
++    parser.add_argument("--catalog", type=Path, required=True, help="catalog.json")
++    parser.add_argument("--category", required=True, help="category name recorded in the report")
++    parser.add_argument("--margin-pt", type=float, default=MARGIN_PT)
++    parser.add_argument("--out-dir", type=Path, required=True)
++    args = parser.parse_args(argv)
++
++    catalog = {"".join(t) for t in json.loads(args.catalog.read_text(encoding="utf-8"))}
++    report = compare(
++        json.loads(args.candidate.read_text(encoding="utf-8")),
++        json.loads(args.reference.read_text(encoding="utf-8")),
++        catalog=catalog,
++        margin_pt=args.margin_pt,
++        category=args.category,
++    )
++    args.out_dir.mkdir(parents=True, exist_ok=True)
++    write_json(args.out_dir / "report.json", report)
++    text = render_markdown(report)
++    (args.out_dir / "report.md").write_text(text, encoding="utf-8")
++    print(text)
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/benchmarks/minionerec/convert_catalog.py b/benchmarks/minionerec/convert_catalog.py
+new file mode 100644
+index 00000000..8cb4efda
+--- /dev/null
++++ b/benchmarks/minionerec/convert_catalog.py
+@@ -0,0 +1,67 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM-GR project
++
++"""Convert a MiniOneRec item info file into a deduplicated SID catalog.
++
++Several items can share one SID: the catalog lists each SID once and a side map
++keeps the items behind it.
++
++Usage::
++
++    python -m benchmarks.minionerec.convert_catalog \\
++        --info Office_Products_5_2016-10-2018-11.txt --output-dir out
++"""
++
++import argparse
++import hashlib
++import json
++from collections.abc import Sequence
++from pathlib import Path
++
++from benchmarks.baseline import write_json
++from benchmarks.minionerec.upstream import read_info
++from tools.constraints.build_constraint_triples import process_catalog
++
++
++def convert(info_path: Path, output_dir: Path) -> dict:
++    """Write the catalog, triples, side map and report files; return the report."""
++    rows = read_info(info_path)
++    tokens_by_sid = {row.sid: list(row.tokens) for row in rows}
++    items_by_sid: dict[str, list[str]] = {}
++    for row in rows:
++        items_by_sid.setdefault(row.sid, []).append(row.item_id)
++    catalog = [tokens_by_sid[sid] for sid in sorted(tokens_by_sid)]
++
++    write_json(output_dir / "catalog.json", catalog)  # type: ignore[arg-type]
++    triples = process_catalog(
++        str(output_dir / "catalog.json"), str(output_dir / "constraint_triples.json")
++    )
++    write_json(output_dir / "sid_to_items.json", dict(sorted(items_by_sid.items())))
++    shared = [items for items in items_by_sid.values() if len(items) > 1]
++    report = {
++        "info_file": str(info_path),
++        "info_sha256": hashlib.sha256(info_path.read_bytes()).hexdigest(),
++        "items": len(rows),
++        "unique_sids": len(catalog),
++        "shared_sids": len(shared),
++        "items_on_shared_sids": sum(len(items) for items in shared),
++        "distinct_a": len({sid[0] for sid in catalog}),
++        "distinct_b": len({sid[1] for sid in catalog}),
++        "distinct_c": len({sid[2] for sid in catalog}),
++        "triples_written": triples,
++    }
++    write_json(output_dir / "catalog_report.json", report)
++    return report
++
++
++def main(argv: Sequence[str] | None = None) -> int:
++    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
++    parser.add_argument("--info", type=Path, required=True, help="MiniOneRec item info file.")
++    parser.add_argument("--output-dir", type=Path, required=True, help="Directory for outputs.")
++    args = parser.parse_args(argv)
++    print(json.dumps(convert(args.info, args.output_dir), indent=2))
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/benchmarks/minionerec/prepare.py b/benchmarks/minionerec/prepare.py
+new file mode 100644
+index 00000000..3a95b991
+--- /dev/null
++++ b/benchmarks/minionerec/prepare.py
+@@ -0,0 +1,140 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM-GR project
++
++"""Prepare one MiniOneRec category for a vLLM-GR run (CPU only).
++
++Checks the weights against their pinned SHA-256, then writes ``model/`` (links to the
++checkpoint files and a patched ``config.json``), ``catalog/``,
++``constraint_table.safetensors``, ``prompts.json`` and ``prepare.json`` into the work
++folder::
++
++    python -m benchmarks.minionerec.prepare --minionerec-dir MiniOneRec --hf-dir hf \\
++        --category Office_Products --work work/Office_Products
++"""
++
++import argparse
++import hashlib
++import json
++from collections.abc import Sequence
++from pathlib import Path
++from typing import Any
++
++from transformers import AutoTokenizer
++
++from benchmarks.baseline import write_json
++from benchmarks.minionerec import upstream
++from benchmarks.minionerec.convert_catalog import convert
++from benchmarks.minionerec.prompts import prompt_ids
++from tools.constraints.build_constraint_table import build_constraint_table
++
++
++def link_checkpoint(src: Path, dst: Path) -> bool:
++    """Link a checkpoint folder's files into ``dst``; ``config.json`` is a real file.
++
++    The upstream config leaves ``use_cache`` null, which the engine refuses: in ``dst``
++    only, null becomes ``true``. Any other value leaves the file byte-identical. Returns
++    whether ``config.json`` was patched; the source folder is never written.
++    """
++    src = src.resolve()
++    dst.mkdir(parents=True, exist_ok=True)
++    for entry in sorted(src.iterdir()):
++        target = dst / entry.name
++        if target.is_symlink() or target.exists():
++            target.unlink()  # never write through an old link into the source
++        if entry.is_file() and entry.name != "config.json":
++            target.symlink_to(entry)
++    raw = (src / "config.json").read_bytes()
++    config = json.loads(raw)
++    patched = "use_cache" in config and config["use_cache"] is None
++    if patched:
++        config["use_cache"] = True
++        raw = (json.dumps(config, indent=2) + "\n").encode("utf-8")
++    (dst / "config.json").write_bytes(raw)
++    return patched
++
++
++def check_weights(checkpoint: Path, category: str) -> str:
++    """Return the SHA-256 of ``model.safetensors``; exit unless it is the pinned file."""
++    digest = upstream.file_sha256(checkpoint / "model.safetensors")
++    if digest != upstream.WEIGHTS_SHA256[category]:
++        raise SystemExit(
++            f"{checkpoint / 'model.safetensors'} has SHA-256 {digest}: not the pinned"
++            f" {upstream.HF_REPO}@{upstream.HF_REVISION} weights"
++        )
++    return digest
++
++
++def check_sid_tokens(tokenizer: Any, catalog: Sequence[Sequence[str]]) -> tuple[int, int]:
++    """Check every SID token is one known vocabulary id; return the inclusive id window."""
++    ids: dict[str, int] = {}
++    for token in sorted({t for triple in catalog for t in triple}):
++        ident = tokenizer.convert_tokens_to_ids(token)
++        if ident is None or ident == tokenizer.unk_token_id:
++            raise ValueError(f"SID token {token} is not in the tokenizer vocabulary")
++        encoded = list(tokenizer.encode(token, add_special_tokens=False))
++        if encoded != [ident]:
++            raise ValueError(f"SID token {token} is not a single token: encodes to {encoded}")
++        ids[token] = ident
++    return min(ids.values()), max(ids.values())
++
++
++def prepare(minionerec_dir: Path, hf_dir: Path, category: str, work: Path) -> dict:
++    upstream.check_checkout(minionerec_dir)
++    checkpoint = upstream.checkpoint_dir(hf_dir, category)
++    weights = check_weights(checkpoint, category)
++    patched = link_checkpoint(checkpoint, work / "model")
++    report = convert(upstream.info_path(minionerec_dir, category), work / "catalog")
++
++    tokenizer = AutoTokenizer.from_pretrained(str(work / "model"))
++    catalog = json.loads((work / "catalog" / "catalog.json").read_text(encoding="utf-8"))
++    window = check_sid_tokens(tokenizer, catalog)
++    artifact, tokenizer_digest, _ = build_constraint_table(
++        triples_path=work / "catalog" / "constraint_triples.json",
++        model=str(work / "model"),
++        revision=None,
++        output_path=work / "constraint_table.safetensors",
++    )
++
++    test_rows = upstream.read_test_rows(upstream.eval_csv_path(minionerec_dir, category))
++    prompts = {
++        "category": category,
++        "rows": [
++            {"row": i, "prompt_ids": prompt_ids(tokenizer, r.history), "target": r.target}
++            for i, r in enumerate(test_rows)
++        ],
++    }
++    prompts_path = work / "prompts.json"
++    prompts_path.write_text(json.dumps(prompts) + "\n", encoding="utf-8")
++    record = {
++        "category": category,
++        "minionerec_commit": upstream.MINIONEREC_COMMIT,
++        "hf_revision": upstream.HF_REVISION,
++        "checkpoint_dir": str(checkpoint),
++        "rows": len(test_rows),
++        "window": list(window),
++        "use_cache_patched": patched,
++        "catalog": report,
++        "digests": {
++            "artifact": artifact,
++            "tokenizer": tokenizer_digest,
++            "prompts": "sha256:" + hashlib.sha256(prompts_path.read_bytes()).hexdigest(),
++            "weights": "sha256:" + weights,
++        },
++    }
++    write_json(work / "prepare.json", record)
++    return record
++
++
++def main(argv: Sequence[str] | None = None) -> int:
++    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
++    parser.add_argument("--minionerec-dir", type=Path, required=True)
++    parser.add_argument("--hf-dir", type=Path, required=True, help="folder holding <name>_ckpt")
++    parser.add_argument("--category", choices=sorted(upstream.CATEGORIES), required=True)
++    parser.add_argument("--work", type=Path, required=True)
++    args = parser.parse_args(argv)
++    prepare(args.minionerec_dir, args.hf_dir, args.category, args.work)
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/benchmarks/minionerec/prompts.py b/benchmarks/minionerec/prompts.py
+new file mode 100644
+index 00000000..e7026057
+--- /dev/null
++++ b/benchmarks/minionerec/prompts.py
+@@ -0,0 +1,43 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM-GR project
++# Adapted from https://github.com/AkaliKong/MiniOneRec/blob/0cbd94de9ea58c59a6b05d4d1dbda7edf8d5b3b1/data.py
++
++"""MiniOneRec's evaluation prompt: ``EvalSidDataset.pre`` and ``get_history``,
++``BaseDataset.generate_prompt`` and ``Tokenizer.encode``."""
++
++from collections.abc import Sequence
++from typing import Any
++
++# EvalSidDataset.pre, trailing space and blank lines included.
++INSTRUCTION = (
++    "Below is an instruction that describes a task, paired with an input that provides "
++    "further context. Write a response that appropriately completes the request. \n\n"
++    "### Instruction:\nCan you predict the next possible item that the user may expect?\n\n"
++)
++
++
++def user_prompt(history: Sequence[str]) -> str:
++    text = (
++        "Can you predict the next possible item the user may expect, given the following "
++        "chronological interaction history: " + ", ".join(history)
++    )
++    return "### User Input: \n" + text + "\n\n### Response:\n"
++
++
++def encode(tokenizer: Any, text: str, *, bos: bool) -> list[int]:
++    """``Tokenizer.encode`` with ``eos=False``: drop every leading BOS and trailing EOS,
++    then prepend one BOS when asked and the tokenizer has one."""
++    bos_id, eos_id = tokenizer.bos_token_id, tokenizer.eos_token_id
++    ids = list(tokenizer.encode(text))
++    while ids and ids[0] == bos_id:
++        ids = ids[1:]
++    while ids and ids[-1] == eos_id:
++        ids = ids[:-1]
++    return [bos_id] + ids if bos and bos_id is not None else ids
++
++
++def prompt_ids(tokenizer: Any, history: Sequence[str]) -> list[int]:
++    """The ids MiniOneRec feeds the model: two separate encodes, joined."""
++    return encode(tokenizer, INSTRUCTION, bos=True) + encode(
++        tokenizer, user_prompt(history), bos=False
++    )
+diff --git a/benchmarks/minionerec/ranking_metrics.py b/benchmarks/minionerec/ranking_metrics.py
+new file mode 100644
+index 00000000..4b8eb898
+--- /dev/null
++++ b/benchmarks/minionerec/ranking_metrics.py
+@@ -0,0 +1,93 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM-GR project
++# Adapted from https://github.com/AkaliKong/MiniOneRec/blob/0cbd94de9ea58c59a6b05d4d1dbda7edf8d5b3b1/calc.py
++
++"""MiniOneRec ranking metrics, ported from its ``calc.py``.
++
++Standard library only. The same arithmetic as ``calc.py`` as importable functions, plus
++per-row scores. Callers clean strings first with ``clean_prediction`` and ``clean_target``;
++the scoring functions compare strings exactly as given.
++"""
++
++import math
++from collections.abc import Sequence
++from typing import Any
++
++# calc.py: topk_list
++TOPK: tuple[int, ...] = (1, 3, 5, 10, 20, 50)
++
++
++def clean_prediction(s: str) -> str:
++    """One ``predict`` item as ``calc.py`` cleans it."""
++    return s.strip('"\n').strip()
++
++
++def clean_target(t: str | list[str]) -> str:
++    """The ``output`` field as ``calc.py`` cleans it: a list or a plain string."""
++    if isinstance(t, list):
++        return t[0].strip('"').strip(" ")
++    return t.strip(' \n"')
++
++
++def first_hit(preds: Sequence[str], target: str) -> int | None:
++    """0-based rank of the first exact match of ``target``, or None."""
++    for rank, pred in enumerate(preds):
++        if pred == target:
++            return rank
++    return None
++
++
++def row_scores(preds: Sequence[str], target: str, ks: Sequence[int]) -> dict[str, float]:
++    """``HR@K`` (0 or 1) and ``NDCG@K`` (``1 / log2(rank + 2)`` or 0) for each K."""
++    rank = first_hit(preds, target)
++    scores: dict[str, float] = {}
++    for k in ks:
++        hit = rank is not None and rank < k
++        scores[f"HR@{k}"] = 1.0 if hit else 0.0
++        scores[f"NDCG@{k}"] = 1.0 / math.log2(rank + 2) if hit and rank is not None else 0.0
++    return scores
++
++
++def evaluate_rows(
++    pred_lists: Sequence[Sequence[str]],
++    targets: Sequence[str],
++    catalog: set[str] | None = None,
++) -> dict[str, Any]:
++    """Mean HR@K and NDCG@K over rows, as ``calc.py`` prints them.
++
++    ``n_beam`` is the prediction count of the first row and K values above it are
++    dropped, as in ``calc.py``. Shorter later rows are scored as they are; they
++    cannot hit beyond their length. ``not_in_catalog`` counts predictions that are
++    not in ``catalog``, row by row up to and including the first hit (a row without
++    a hit counts all of them), as ``calc.py``'s ``CC``; it is None without a catalog.
++    """
++    if len(pred_lists) != len(targets):
++        raise ValueError(f"{len(pred_lists)} prediction rows but {len(targets)} targets")
++    if not pred_lists:
++        raise ValueError("no rows to evaluate")
++    n_beam = len(pred_lists[0])
++    ks = [k for k in TOPK if k <= n_beam]
++    sums = {f"{name}@{k}": 0.0 for k in ks for name in ("HR", "NDCG")}
++    not_in_catalog = 0
++    for preds, target in zip(pred_lists, targets):
++        for key, value in row_scores(preds, target, ks).items():
++            sums[key] += value
++        if catalog is not None:
++            for pred in preds:
++                if pred not in catalog:
++                    not_in_catalog += 1
++                if pred == target:
++                    break
++    rows = len(pred_lists)
++    lengths = [len(p) for p in pred_lists]
++    result: dict[str, Any] = {key: total / rows for key, total in sums.items()}
++    result.update(
++        {
++            "rows": rows,
++            "n_beam": n_beam,
++            "min_beams": min(lengths),
++            "max_beams": max(lengths),
++            "not_in_catalog": None if catalog is None else not_in_catalog,
++        }
++    )
++    return result
+diff --git a/benchmarks/minionerec/run.py b/benchmarks/minionerec/run.py
+new file mode 100644
+index 00000000..d5007374
+--- /dev/null
++++ b/benchmarks/minionerec/run.py
+@@ -0,0 +1,332 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM-GR project
++
++"""Run a prepared MiniOneRec category through ``GRLLM.beam_search`` (needs a GPU).
++
++Every engine setting lives here. Each row gets 50 constrained beams of exactly 3 decode
++steps, ranked by score; ``predictions.json`` has the shape of MiniOneRec's ``evaluate.py``
++output.
++
++    python -m benchmarks.minionerec.run --work W --out-dir O
++"""
++
++import argparse
++import json
++import os
++import subprocess
++import time
++from collections.abc import Mapping, Sequence
++from datetime import datetime, timezone
++from pathlib import Path
++from typing import Any
++
++from benchmarks.baseline import write_json
++from vllm_gr.config.models import SUPPORTED_BEAM_BATCH_SIZES
++from vllm_gr.sampling_params import BeamSearchParams
++
++BEAM_WIDTH = 50
++DECODE_STEPS = 3
++GRAPH_STATS_RPC = "get_gr_beam_graph_runtime_stats"
++
++
++def batch_sizes_for(rows: int, batch_size: int) -> list[int]:
++    return sorted({min(rows, batch_size)} | ({rows % batch_size} - {0}))
++
++
++def gr_config(
++    table: Path, digests: Mapping[str, str], batch_sizes: Sequence[int], *, enforce_eager: bool
++) -> dict:
++    return {
++        "beam_graph_enabled": not enforce_eager,
++        "beam_batch_sizes": list(batch_sizes),
++        "worker_decision": True,
++        "beam_width": [BEAM_WIDTH] * DECODE_STEPS,
++        "candidate_width": [BEAM_WIDTH] * DECODE_STEPS,
++        "max_decode_steps": DECODE_STEPS,
++        "constraint_mode": "table",
++        "constraint_table": {
++            "path": str(table.resolve()),
++            "format": "constraint_table_v1",
++            "backend": "cuda",
++            "max_top_k": BEAM_WIDTH,
++            "digests": {"artifact": digests["artifact"], "tokenizer": digests["tokenizer"]},
++        },
++    }
++
++
++def beam_params() -> BeamSearchParams:
++    """Three decode steps, no begin or end sentinel, no length penalty."""
++    return BeamSearchParams(
++        beam_width=BEAM_WIDTH,
++        max_tokens=DECODE_STEPS,
++        temperature=0.0,
++        ignore_eos=True,
++        include_stop_str_in_output=True,
++        begin_token=None,
++        end_token=None,
++        length_penalty=0.0,
++    )
++
++
++def engine_kwargs(
++    model_dir: Path,
++    gr: dict,
++    *,
++    batch_size: int,
++    longest_prompt: int,
++    max_model_len: int,
++    gpu_memory_utilization: float,
++    enforce_eager: bool,
++) -> dict:
++    return dict(
++        model=str(model_dir),
++        gr=gr,
++        attention_config={"backend": "CUSTOM"},
++        async_scheduling=True,
++        enable_prefix_caching=True,
++        enable_chunked_prefill=False,
++        max_model_len=max_model_len,
++        max_num_batched_tokens=max(max_model_len, batch_size * (longest_prompt + 1)),
++        max_num_seqs=max(BEAM_WIDTH, batch_size),
++        max_logprobs=BEAM_WIDTH,
++        gpu_memory_utilization=gpu_memory_utilization,
++        enforce_eager=enforce_eager,
++        seed=0,
++    )
++
++
++def _rank_key(score: float) -> float:
++    return score if score == score else float("-inf")  # NaN ranks last
++
++
++def row_record(
++    row: int, target: str, prompt: list[int], output: Any, tokenizer: Any, catalog_sids: set[str]
++) -> dict:
++    """One prediction record from a ``beam_search`` output (``evaluate.py`` shape plus extras).
++
++    Beams are ranked by ``cum_logprob``, highest first; equal scores keep the engine's order.
++    ``reordered`` says whether that ranking differs from the order the engine returned.
++    """
++    beams: list[tuple[list[int], float]] = []
++    for seq in output.sequences:
++        full = [int(t) for t in seq.tokens]
++        if full[: len(prompt)] != prompt or len(full) != len(prompt) + DECODE_STEPS:
++            raise RuntimeError(f"row {row}: output does not extend its prompt by 3 tokens")
++        beams.append((full[-DECODE_STEPS:], float(seq.cum_logprob)))
++    ranked = sorted(beams, key=lambda beam: _rank_key(beam[1]), reverse=True)
++    predict = ["".join(tokenizer.convert_ids_to_tokens(ids)) for ids, _ in ranked]
++    return {
++        "row": row,
++        "output": target + "\n",
++        "predict": predict,
++        "ids": [ids for ids, _ in ranked],
++        "scores": [score for _, score in ranked],
++        "invalid": sum(sid not in catalog_sids for sid in predict),
++        "unique": len(set(predict)),
++        "reordered": [ids for ids, _ in ranked] != [ids for ids, _ in beams],
++    }
++
++
++def graph_counters(llm: Any) -> list[dict] | str:
++    """Each worker's Beam graph counters, or the error text when the engine has none."""
++    try:
++        return list(llm.collective_rpc(GRAPH_STATS_RPC))
++    except Exception as exc:  # evidence only: a finished GPU run must still be written
++        return f"{type(exc).__name__}: {exc}"
++
++
++def _dispatch_counts(stats: Sequence[Mapping[str, Any]]) -> dict[str, int]:
++    """Sum the dispatch counters of all workers, flattening ``gr_prefill_dispatches``."""
++    counts: dict[str, int] = {}
++    for worker in stats:
++        for key, value in worker.items():
++            items = value.items() if isinstance(value, Mapping) else [(None, value)]
++            for sub, count in items:
++                if "dispatches" in key and isinstance(count, int) and not isinstance(count, bool):
++                    name = key if sub is None else f"{key}.{sub}"
++                    counts[name] = counts.get(name, 0) + count
++    return counts
++
++
++def replay_evidence(
++    before: Sequence[Mapping[str, Any]] | str,
++    after: Sequence[Mapping[str, Any]] | str,
++    *,
++    enforce_eager: bool,
++) -> dict[str, Any]:
++    """Graph label backed by dispatch counters read around the measured batches.
++
++    Replay counts as observed only when a FULL graph dispatch or a Prefill replay counter
++    grew; enabling graphs, or capturing them, is not evidence of replay.
++    """
++    errors = [side for side in (before, after) if isinstance(side, str)]
++    deltas: dict[str, int] = {}
++    if not errors:
++        start, end = _dispatch_counts(before), _dispatch_counts(after)  # type: ignore[arg-type]
++        deltas = {k: v - start.get(k, 0) for k, v in end.items() if v != start.get(k, 0)}
++    observed = any(
++        count > 0 and ("full_dispatches" in key or ".replay:" in key)
++        for key, count in deltas.items()
++    )
++    if enforce_eager:
++        label = "eager"
++    elif observed:
++        label = "graphs, replay observed"
++    else:
++        label = "graphs enabled, replay not observed"
++    evidence: dict[str, Any] = {"label": label, "dispatch_deltas": deltas}
++    if errors:
++        evidence["error"] = "; ".join(errors)  # type: ignore[arg-type]
++    return evidence
++
++
++def _utc_now() -> str:
++    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
++
++
++def _run(cmd: list[str]) -> str | None:
++    try:
++        out = subprocess.run(cmd, capture_output=True, text=True, check=False)
++    except OSError:  # tool not installed
++        return None
++    return out.stdout.strip() or None if out.returncode == 0 else None
++
++
++def gpu_info() -> dict:
++    out = _run(["nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader"])
++    name, _, driver = (out.splitlines()[0] if out else "").partition(", ")
++    return {
++        "name": name or None,
++        "driver": driver or None,
++        "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES"),
++    }
++
++
++def main(argv: Sequence[str] | None = None) -> int:
++    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
++    p.add_argument("--work", type=Path, required=True, help="prepare.py output folder")
++    p.add_argument("--out-dir", type=Path, required=True)
++    p.add_argument("--limit", type=int, default=None)
++    p.add_argument("--batch-size", type=int, default=8, choices=SUPPORTED_BEAM_BATCH_SIZES)
++    p.add_argument("--enforce-eager", action="store_true")
++    p.add_argument("--max-model-len", type=int, default=1024)
++    p.add_argument("--gpu-memory-utilization", type=float, default=0.8)
++    args = p.parse_args(argv)
++    if args.limit is not None and args.limit < 1:
++        p.error("--limit must be at least 1")
++    args.out_dir.mkdir(parents=True, exist_ok=True)  # fail before any GPU time
++    started = _utc_now()
++
++    work = args.work.resolve()
++    prepared = json.loads((work / "prepare.json").read_text(encoding="utf-8"))
++    rows = json.loads((work / "prompts.json").read_text(encoding="utf-8"))["rows"][: args.limit]
++    prompts = [r["prompt_ids"] for r in rows]
++    longest = max(map(len, prompts))
++    if longest + DECODE_STEPS > args.max_model_len:
++        raise SystemExit(f"longest prompt {longest} does not fit --max-model-len")
++    size = args.batch_size
++    batches = [list(range(i, min(i + size, len(rows)))) for i in range(0, len(rows), size)]
++    catalog = json.loads((work / "catalog" / "catalog.json").read_text(encoding="utf-8"))
++    catalog_sids = {"".join(t) for t in catalog}
++    gr = gr_config(
++        work / "constraint_table.safetensors",
++        prepared["digests"],
++        batch_sizes_for(len(rows), args.batch_size),
++        enforce_eager=args.enforce_eager,
++    )
++    kw = engine_kwargs(
++        work / "model",
++        gr,
++        batch_size=args.batch_size,
++        longest_prompt=longest,
++        max_model_len=args.max_model_len,
++        gpu_memory_utilization=args.gpu_memory_utilization,
++        enforce_eager=args.enforce_eager,
++    )
++    params = beam_params()
++    os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
++
++    import torch
++    import transformers
++    import vllm
++    from transformers import AutoTokenizer
++    from vllm.inputs import tokens_input
++
++    import vllm_gr
++    from vllm_gr import GRLLM
++
++    vllm_gr_dir = str(Path(vllm_gr.__file__).resolve().parent)
++
++    tokenizer = AutoTokenizer.from_pretrained(str(work / "model"))
++    records: list[dict] = []
++    batch_ms: list[float] = []
++    t0 = time.perf_counter()
++    with GRLLM(**kw) as llm:
++        engine_start_s = time.perf_counter() - t0
++        t1 = time.perf_counter()
++        llm.beam_search(
++            [tokens_input(list(prompts[r]), cache_salt=f"warmup{r}") for r in batches[0]],
++            params,
++            output_mode="full",
++        )
++        warmup_s = time.perf_counter() - t1
++        counters_before = graph_counters(llm)
++        t_loop = time.perf_counter()
++        for batch in batches:
++            reqs = [tokens_input(list(prompts[r]), cache_salt=f"row{r}") for r in batch]
++            tb = time.perf_counter()
++            outs = llm.beam_search(reqs, params, output_mode="full")
++            batch_ms.append((time.perf_counter() - tb) * 1000)
++            for r, out in zip(batch, outs, strict=True):
++                records.append(
++                    row_record(r, rows[r]["target"], prompts[r], out, tokenizer, catalog_sids)
++                )
++        loop_wall_s = time.perf_counter() - t_loop
++        replay = replay_evidence(
++            counters_before, graph_counters(llm), enforce_eager=args.enforce_eager
++        )
++
++    # json.dumps, not write_json: a non-finite score must not fail after the GPU run.
++    (args.out_dir / "predictions.json").write_text(
++        json.dumps(records, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
++    )
++    write_json(
++        args.out_dir / "run_meta.json",
++        {
++            "runner": "benchmarks.minionerec.run",
++            "started_utc": started,
++            "finished_utc": _utc_now(),
++            "category": prepared["category"],
++            "rows": len(rows),
++            "batch_size": args.batch_size,
++            "graph_mode": replay["label"],
++            "graph_replay": replay,
++            "rows_reordered": sum(r["reordered"] for r in records),
++            "versions": {
++                "vllm": vllm.__version__,
++                "torch": torch.__version__,
++                "cuda": torch.version.cuda,
++                "transformers": transformers.__version__,
++            },
++            "vllm_gr": {
++                "describe": _run(
++                    ["git", "-C", vllm_gr_dir, "describe", "--always", "--dirty", "--abbrev=40"]
++                ),
++                "version": getattr(vllm_gr, "__version__", None),
++            },
++            "gpu": gpu_info(),
++            "engine_kwargs": {k: v for k, v in kw.items() if k != "gr"},
++            "gr": gr,
++            "engine_start_s": round(engine_start_s, 2),
++            "warmup_s": round(warmup_s, 3),
++            "loop_wall_s": round(loop_wall_s, 3),
++            "batch_ms": [round(m, 3) for m in batch_ms],
++            "out_dir": str(args.out_dir.resolve()),
++        },
++    )
++    print(f"{len(records)} rows in {loop_wall_s:.1f} s; wrote {args.out_dir}")
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/benchmarks/minionerec/run_recipe.sh b/benchmarks/minionerec/run_recipe.sh
+new file mode 100755
+index 00000000..8e53d589
+--- /dev/null
++++ b/benchmarks/minionerec/run_recipe.sh
+@@ -0,0 +1,106 @@
++#!/usr/bin/env bash
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM-GR project
++
++# One command for the MiniOneRec accuracy recipe: clone MiniOneRec and download one
++# checkpoint at their pins, prepare, check the prompt ids, run vLLM-GR, run MiniOneRec's
++# own evaluate.py, compare, and record both wall times. Needs a CUDA GPU and vLLM-GR in
++# the active python.
++
++set -euo pipefail
++
++if [[ $# -ne 2 ]]; then
++  echo "Usage: REF_PYTHON=/path/to/venv-ref/bin/python $0 Office_Products|Industrial_and_Scientific WORKDIR" >&2
++  exit 2
++fi
++CATEGORY="$1"
++: "${REF_PYTHON:?set REF_PYTHON to the python of the MiniOneRec environment}"
++[[ "${REF_PYTHON}" != */* || "${REF_PYTHON}" = /* ]] || REF_PYTHON="${PWD}/${REF_PYTHON}"  # the script cd's below
++"${REF_PYTHON}" -c 'import fire, transformers' \
++  || { echo "REF_PYTHON must be the python of the MiniOneRec environment" >&2; exit 2; }
++WORKDIR="$(mkdir -p "$2" && cd "$2" && pwd)"
++
++# Run from the repository root so `benchmarks` resolves, whatever the caller's cwd.
++cd "$(dirname "${BASH_SOURCE[0]}")/../.."
++
++# The pins and the checkpoint folder live in upstream.py only: one python call.
++pins="$(python -c '
++import shlex, sys
++from pathlib import Path
++from benchmarks.minionerec import upstream as u
++workdir, c = Path(sys.argv[1]), sys.argv[2]
++for k, v in zip(
++    "URL COMMIT HF_REPO HF_REVISION CKPT INFO TEST_CSV".split(),
++    (u.MINIONEREC_URL, u.MINIONEREC_COMMIT, u.HF_REPO, u.HF_REVISION,
++     u.checkpoint_dir(workdir / "hf", c), u.info_path(Path("."), c), u.eval_csv_path(Path("."), c)),
++):
++    print(f"{k}={shlex.quote(str(v))}")
++' "${WORKDIR}" "${CATEGORY}")"
++eval "${pins}"
++# evaluate.py builds a different constraint tree when the checkpoint path has these.
++case "${CKPT,,}" in
++  *llama* | *gpt2*) echo "WORKDIR must not contain llama or gpt2" >&2; exit 2 ;;
++esac
++
++# Wall clock in seconds, and seconds since a reading of it.
++now() { python -c 'import time; print(time.time())'; }
++seconds_since() { python -c 'import sys, time; print(round(time.time() - float(sys.argv[1]), 1))' "$1"; }
++
++MR_DIR="${WORKDIR}/MiniOneRec"
++WORK="${WORKDIR}/work/${CATEGORY}"
++OUT="${WORKDIR}/out/${CATEGORY}"
++
++echo "== MiniOneRec at ${COMMIT}"
++if [[ ! -d "${MR_DIR}/.git" ]]; then
++  git clone "${URL}" "${MR_DIR}"
++  git -C "${MR_DIR}" checkout --quiet "${COMMIT}"
++fi
++
++echo "== ${HF_REPO}@${HF_REVISION}, $(basename "${CKPT}")"
++# Runs every time: it skips finished files and resumes an interrupted download.
++python -c "
++import sys
++from huggingface_hub import snapshot_download
++from benchmarks.minionerec import upstream as u
++snapshot_download(u.HF_REPO, revision=u.HF_REVISION, allow_patterns=u.checkpoint_patterns(sys.argv[1]), local_dir=sys.argv[2])
++" "${CATEGORY}" "${WORKDIR}/hf"
++
++echo "== prepare"
++python -m benchmarks.minionerec.prepare \
++  --minionerec-dir "${MR_DIR}" --hf-dir "${WORKDIR}/hf" \
++  --category "${CATEGORY}" --work "${WORK}"
++
++echo "== check prompt ids (MiniOneRec environment)"
++"${REF_PYTHON}" -m benchmarks.minionerec.check_prompts \
++  --minionerec-dir "${MR_DIR}" --category "${CATEGORY}" \
++  --prompts "${WORK}/prompts.json" --tokenizer "${WORK}/model"
++
++# Each side's wall time covers its whole command, model load included, measured the
++# same way; run.py's run_meta.json also times its measured batches alone.
++echo "== run vLLM-GR"
++started="$(now)"
++python -m benchmarks.minionerec.run --work "${WORK}" --out-dir "${OUT}/full"
++vllm_gr_s="$(seconds_since "${started}")"
++
++# evaluate.py, unmodified, on the original checkpoint folder (not the patched copy in
++# WORK). It writes its result only at the end, so the output folder must exist first,
++# and it runs from the checkout: evaluate.py, INFO and TEST_CSV are relative to it.
++echo "== evaluate.py"
++mkdir -p "${OUT}/reference"
++started="$(now)"
++(
++  cd "${MR_DIR}"
++  "${REF_PYTHON}" evaluate.py \
++    --base_model "${CKPT}" --info_file "${INFO}" --category "${CATEGORY}" \
++    --test_data_path "${TEST_CSV}" --result_json_data "${OUT}/reference/reference.json" \
++    --batch_size 8 --num_beams 50 --max_new_tokens 256 --length_penalty 0.0
++)
++evaluate_s="$(seconds_since "${started}")"
++printf '{\n  "vllm_gr_run_s": %s,\n  "evaluate_py_s": %s\n}\n' "${vllm_gr_s}" "${evaluate_s}" > "${OUT}/timing.json"
++echo "wall time: vLLM-GR ${vllm_gr_s} s, evaluate.py ${evaluate_s} s"
++
++echo "== compare"
++python -m benchmarks.minionerec.compare \
++  --candidate "${OUT}/full/predictions.json" --reference "${OUT}/reference/reference.json" \
++  --catalog "${WORK}/catalog/catalog.json" --category "${CATEGORY}" --out-dir "${OUT}/full"
++echo "== done: ${OUT}"
+diff --git a/benchmarks/minionerec/upstream.py b/benchmarks/minionerec/upstream.py
+new file mode 100644
+index 00000000..437aa88a
+--- /dev/null
++++ b/benchmarks/minionerec/upstream.py
+@@ -0,0 +1,123 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM-GR project
++
++"""Facts about upstream MiniOneRec; standard library plus ``regex`` only."""
++
++import ast
++import csv
++import hashlib
++import subprocess
++from pathlib import Path
++from typing import NamedTuple
++
++import regex as re
++
++MINIONEREC_URL = "https://github.com/AkaliKong/MiniOneRec"
++MINIONEREC_COMMIT = "0cbd94de9ea58c59a6b05d4d1dbda7edf8d5b3b1"
++HF_REPO = "kkknight/MiniOneRec"
++HF_REVISION = "365a03fc6601ed36abd69cc9a0a59025a3d31cdc"
++CATEGORIES = {"Office_Products": "Office_ckpt", "Industrial_and_Scientific": "Industrial_ckpt"}
++# What loading a checkpoint folder needs. The folders also hold training leftovers (RNG
++# states, scheduler, trainer state and arguments, a DeepSpeed script) that are not fetched.
++CHECKPOINT_FILES = (
++    "added_tokens.json",
++    "chat_template.jinja",
++    "config.json",
++    "generation_config.json",
++    "merges.txt",
++    "model.safetensors",
++    "special_tokens_map.json",
++    "tokenizer.json",
++    "tokenizer_config.json",
++    "vocab.json",
++)
++# SHA-256 of each model.safetensors at HF_REVISION (its Hugging Face LFS object id).
++WEIGHTS_SHA256 = {
++    "Office_Products": "69cddd1c19244e6925fcdc073fb54622f1367f749e193949f9456592f6d437fd",
++    "Industrial_and_Scientific": "57531f3d80db89634368829980fbf077938e55a2c5c3f028d943e31e0bf86b55",
++}
++_SID_RE = re.compile(r"^(<a_\d+>)(<b_\d+>)(<c_\d+>)$")
++
++
++def info_path(minionerec_dir: Path, category: str) -> Path:
++    return minionerec_dir / "data/Amazon/info" / f"{category}_5_2016-10-2018-11.txt"
++
++
++def eval_csv_path(minionerec_dir: Path, category: str) -> Path:
++    return minionerec_dir / "data/Amazon/test" / f"{category}_5_2016-10-2018-11.csv"
++
++
++def checkpoint_dir(hf_dir: Path, category: str) -> Path:
++    return hf_dir / CATEGORIES[category]
++
++
++def checkpoint_patterns(category: str) -> list[str]:
++    """``snapshot_download`` patterns for the files of one category's checkpoint folder."""
++    return [f"{CATEGORIES[category]}/{name}" for name in CHECKPOINT_FILES]
++
++
++def file_sha256(path: Path) -> str:
++    digest = hashlib.sha256()
++    with path.open("rb") as f:
++        for block in iter(lambda: f.read(1 << 20), b""):
++            digest.update(block)
++    return digest.hexdigest()
++
++
++class InfoRow(NamedTuple):
++    sid: str
++    tokens: tuple[str, str, str]
++    title: str
++    item_id: str
++
++
++def read_info(path: Path) -> list[InfoRow]:
++    """Parse an info file (``<a_i><b_j><c_k>\\ttitle\\titem_id`` lines); errors name ``path:line``."""
++    lines = path.read_text(encoding="utf-8").splitlines()
++    if not lines:
++        raise ValueError(f"{path}: info file is empty")
++    rows: list[InfoRow] = []
++    for lineno, line in enumerate(lines, start=1):
++        fields = line.split("\t")
++        if len(fields) != 3:
++            raise ValueError(f"{path}:{lineno}: expected 3 tab-separated fields, got {len(fields)}")
++        sid = fields[0].strip()
++        match = _SID_RE.match(sid)
++        if match is None:
++            raise ValueError(f"{path}:{lineno}: invalid SID {sid!r}")
++        a, b, c = match.groups()
++        rows.append(InfoRow(sid, (a, b, c), fields[1], fields[2]))
++    return rows
++
++
++class EvalRow(NamedTuple):
++    history: list[str]
++    target: str
++
++
++def read_test_rows(path: Path) -> list[EvalRow]:
++    """Read the test CSV: ``history_item_sid`` is a Python list literal, ``item_sid`` the target."""
++    with path.open(encoding="utf-8", newline="") as f:
++        return [
++            EvalRow(ast.literal_eval(row["history_item_sid"]), row["item_sid"])
++            for row in csv.DictReader(f)
++        ]
++
++
++def _git(minionerec_dir: Path, *args: str) -> str:
++    out = subprocess.run(
++        ["git", "-C", str(minionerec_dir), *args], capture_output=True, text=True, check=False
++    )
++    if out.returncode != 0:
++        raise SystemExit(f"git {args[0]} failed in {minionerec_dir}: {out.stderr.strip()}")
++    return out.stdout.strip()
++
++
++def check_checkout(minionerec_dir: Path) -> None:
++    """Exit unless the checkout is at ``MINIONEREC_COMMIT`` with no tracked file changed."""
++    head = _git(minionerec_dir, "rev-parse", "HEAD")
++    if head != MINIONEREC_COMMIT:
++        raise SystemExit(f"{minionerec_dir} is at {head}, expected {MINIONEREC_COMMIT}")
++    changed = _git(minionerec_dir, "status", "--porcelain", "--untracked-files=no")
++    if changed:
++        raise SystemExit(f"{minionerec_dir} has changed tracked files:\n{changed}")
+diff --git a/docs/.nav.yml b/docs/.nav.yml
+index b80cf91c..4d3b1f60 100644
+--- a/docs/.nav.yml
++++ b/docs/.nav.yml
+@@ -10,6 +10,7 @@ nav:
+         - AMD ROCm: getting_started/installation/rocm.md
+         - Ascend NPU: getting_started/installation/npu.md
+     - OneRec model: models/onerec.md
++    - MiniOneRec model: models/minionerec.md
+     - Serving:
+       - serving/README.md
+     - Deployment & Operations:
+diff --git a/docs/contributing/ci/benchmark_acceptance.md b/docs/contributing/ci/benchmark_acceptance.md
+index 5ce1f31c..49fb5c92 100644
+--- a/docs/contributing/ci/benchmark_acceptance.md
++++ b/docs/contributing/ci/benchmark_acceptance.md
+@@ -12,6 +12,7 @@ workflow.
+ | [OneRec five-task Recall](#gpu-five-task-recall) | Buildkite CUDA Ready | Per-task SID Recall@32, input identity and graph replay |
+ | [Ascend five-task Recall](#ascend-five-task-recall) | Buildkite NPU Ready | Fixed inputs, SID Recall@32 and Ascend V2 Decode replay |
+ | [OneRec Video-100](#npu-video-100) | Buildkite [CUDA](../../../.buildkite/test-cuda-nightly.yml) / [NPU](../../../.buildkite/test-npu-nightly.yml) nightly | Offline and HTTP accuracy and performance under the resolved policy |
++| [MiniOneRec Amazon accuracy](../../../benchmarks/minionerec/README.md#ci-accuracy-gate) | Buildkite [CUDA](../../../.buildkite/test-cuda-nightly.yml) nightly | HR@10 and NDCG@10 on two full public test splits, input identity and graph replay |
+ 
+ For CUDA Ready validation, the Buildkite Decode benchmark must pass.
+ CUDA and NPU Video-100 run in their Buildkite nightly pipelines.
+diff --git a/docs/models/minionerec.md b/docs/models/minionerec.md
+new file mode 100644
+index 00000000..2e6a2f50
+--- /dev/null
++++ b/docs/models/minionerec.md
+@@ -0,0 +1,76 @@
++# MiniOneRec
++
++MiniOneRec is a Qwen2-based recommendation model that generates the semantic ID
++(SID) of the next item a user may want. Its public checkpoints, `Office_ckpt` and
++`Industrial_ckpt` in the Hugging Face repository
++[`kkknight/MiniOneRec`](https://huggingface.co/kkknight/MiniOneRec), are trained
++on the Office Products and Industrial and Scientific categories of Amazon
++Reviews 2018. vLLM-GR runs them offline on
++[CUDA](../getting_started/installation/gpu.md) through Beam search and the
++[constraint table](../configuration/constraint_tables.md), without model code
++changes. Ascend NPU has not been run for this model: the Ascend V2 model runner
++currently accepts Qwen3 models only.
++
++## Inputs and outputs
++
++The input is a token-id prompt: a fixed instruction followed by the user's
++chronological history, written as the SIDs of the items the user interacted
++with. The [recipe](../../benchmarks/minionerec/README.md) builds these prompts
++with a port of MiniOneRec's `data.py` and checks them against MiniOneRec's own
++on every test row; reuse it for your own data rather than writing the prompt by
++hand.
++
++The output is a ranked list of SIDs of three tokens each, such as
++`<a_12><b_103><c_7>`, with no begin or end sentinel. A SID is not a business
++item ID, and some SIDs map to two or three items: resolve them with the
++`sid_to_items.json` that the recipe's catalog converter writes.
++
++## Download the model
++
++Download one checkpoint folder at the revision that `upstream.py` pins.
++Its `config.json` has `"use_cache": null`, which vLLM 0.34 refuses when it
++loads the model. The recipe's prepare step therefore serves a work folder that
++links the checkpoint files and sets `use_cache` to `true` in its own copy of
++`config.json`; the download itself is not changed. See
++[Prepare](../../benchmarks/minionerec/README.md#prepare).
++
++## Model configuration
++
++The settings live in the recipe's `run.py` and follow the
++[Beam settings](../configuration/README.md#beam-settings) and the
++[constraint table configuration](../configuration/constraint_tables.md#configure-the-engine):
++
++| Setting | Value |
++| --- | --- |
++| Beam width and candidate width | 50 at each of 3 steps |
++| `max_decode_steps` | 3 |
++| `constraint_mode` | `table`, built from the category's item info file |
++| `BeamSearchParams` | `max_tokens=3`, `begin_token=None`, `end_token=None`, `length_penalty=0.0` |
++
++## Offline inference
++
++Call `GRLLM.beam_search()` with token-id prompts. The recipe's
++[Run](../../benchmarks/minionerec/README.md#run) step is a complete example: it
++submits the prompts in batches of up to 8 and writes the beams, ranked by
++score, to `predictions.json`.
++
++## Online serving
++
++The HTTP path has not been run for this model. For the interface in general,
++see the [HTTP Completions API](../serving/completions.md).
++
++## Evaluation
++
++The [recipe](../../benchmarks/minionerec/README.md) runs MiniOneRec's own
++`evaluate.py` and vLLM-GR on the same Amazon test rows and compares HR@K and
++NDCG@K, with a paired 95% interval for each difference. Its
++[verdict](../../benchmarks/minionerec/README.md#verdict) asks whether vLLM-GR is
++no worse than `evaluate.py` at K=10 by more than 0.5 points.
++A [nightly GPU test](../../benchmarks/minionerec/README.md#ci-accuracy-gate)
++holds vLLM-GR's HR@10 and NDCG@10 on both splits to the same margin.
++
++RESULTS_PENDING
++
++The two sides rank beams by different scores, so their top-10 lists differ
++even when the metrics agree. See
++[Why the rankings differ](../../benchmarks/minionerec/README.md#why-the-rankings-differ).
+diff --git a/tests/baseline/minionerec_accuracy.json b/tests/baseline/minionerec_accuracy.json
+new file mode 100644
+index 00000000..327b9faa
+--- /dev/null
++++ b/tests/baseline/minionerec_accuracy.json
+@@ -0,0 +1,28 @@
++{
++  "version": 1,
++  "name": "minionerec_accuracy",
++  "description": "MiniOneRec evaluate.py HR@10 and NDCG@10 on the full Amazon Reviews 2018 test splits; the gate floor is each value minus benchmarks.minionerec.compare.MARGIN_PT points",
++  "inputs": {
++    "minionerec_commit": "0cbd94de9ea58c59a6b05d4d1dbda7edf8d5b3b1",
++    "hf_repo": "kkknight/MiniOneRec",
++    "hf_revision": "365a03fc6601ed36abd69cc9a0a59025a3d31cdc"
++  },
++  "categories": {
++    "Industrial_and_Scientific": {
++      "rows": 4533,
++      "prompts_digest": "sha256:c9716616841ce56ff4b41f6857c11146c4e3f1960d1b576ec8965bbc7384ba3d",
++      "evaluate_py": {
++        "HR@10": 0.15817339510258108,
++        "NDCG@10": 0.11757162517455132
++      }
++    },
++    "Office_Products": {
++      "rows": 4866,
++      "prompts_digest": "sha256:1145c082f87336a20968b65beb5bc70f88ba779aa5a311b7f5f17222c388db63",
++      "evaluate_py": {
++        "HR@10": 0.1586518701191944,
++        "NDCG@10": 0.12470261863124432
++      }
++    }
++  }
++}
+diff --git a/tests/benchmarks/minionerec/__init__.py b/tests/benchmarks/minionerec/__init__.py
+new file mode 100644
+index 00000000..2620989e
+--- /dev/null
++++ b/tests/benchmarks/minionerec/__init__.py
+@@ -0,0 +1,2 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM-GR project
+diff --git a/tests/benchmarks/minionerec/test_check_prompts.py b/tests/benchmarks/minionerec/test_check_prompts.py
+new file mode 100644
+index 00000000..f7142e62
+--- /dev/null
++++ b/tests/benchmarks/minionerec/test_check_prompts.py
+@@ -0,0 +1,80 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM-GR project
++
++import json
++import sys
++from pathlib import Path
++
++import pytest
++
++from benchmarks.minionerec import check_prompts
++
++pytestmark = [pytest.mark.cpu_test, pytest.mark.l1]
++
++FAKE_DATA = """
++import json
++from pathlib import Path
++
++IDS = json.loads((Path(__file__).parent / "ids.json").read_text())
++
++
++class EvalSidDataset:
++    def __init__(self, train_file, tokenizer, max_len, test, K, seed):
++        assert test and max_len == 2560 and K == 0 and seed == 42
++        self.train_file = train_file
++
++    def __len__(self):
++        return len(IDS)
++
++    def __getitem__(self, i):
++        return {"input_ids": IDS[i]}
++"""
++
++
++class FakeAutoTokenizer:
++    @staticmethod
++    def from_pretrained(path: str) -> object:
++        return object()
++
++
++def run(
++    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ours: list[list[int]], theirs: list[list[int]]
++) -> int:
++    mr = tmp_path / "MiniOneRec"
++    mr.mkdir()
++    (mr / "data.py").write_text(FAKE_DATA, encoding="utf-8")
++    (mr / "ids.json").write_text(json.dumps(theirs), encoding="utf-8")
++    prompts = tmp_path / "prompts.json"
++    rows = [{"row": i, "prompt_ids": ids, "target": "t"} for i, ids in enumerate(ours)]
++    prompts.write_text(json.dumps({"category": "Office_Products", "rows": rows}), encoding="utf-8")
++    monkeypatch.setattr(check_prompts, "AutoTokenizer", FakeAutoTokenizer)
++    monkeypatch.setitem(sys.modules, "data", None)  # undo then removes the imported fake
++    monkeypatch.delitem(sys.modules, "data")
++    args = ["--minionerec-dir", str(mr), "--category", "Office_Products"]
++    return int(check_prompts.main(args + ["--prompts", str(prompts), "--tokenizer", str(tmp_path)]))
++
++
++def test_identical_prompts_pass(
++    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
++) -> None:
++    assert run(tmp_path, monkeypatch, [[1, 2], [1, 3, 4]], [[1, 2], [1, 3, 4]]) == 0
++    assert capsys.readouterr().out.strip() == "OK: 2 of 2 prompts identical"
++
++
++def test_differing_rows_fail_and_are_listed(
++    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
++) -> None:
++    ours = [[i] for i in range(10)]
++    theirs = [[i + 1] for i in range(10)]
++    theirs[0] = [0]
++    assert run(tmp_path, monkeypatch, ours, theirs) == 1
++    out = capsys.readouterr().out
++    assert "9 of 10 prompts differ" in out
++    assert out.count("row ") == 5
++
++
++def test_different_row_counts_fail(
++    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
++) -> None:
++    assert run(tmp_path, monkeypatch, [[1]], [[1], [2]]) == 1
++    assert capsys.readouterr().out.startswith("MISMATCH")
+diff --git a/tests/benchmarks/minionerec/test_compare.py b/tests/benchmarks/minionerec/test_compare.py
+new file mode 100644
+index 00000000..faa1dcbb
+--- /dev/null
++++ b/tests/benchmarks/minionerec/test_compare.py
+@@ -0,0 +1,225 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM-GR project
++
++import json
++from pathlib import Path
++from typing import Any
++
++import pytest
++
++from benchmarks.minionerec.compare import (
++    bootstrap_ci,
++    compare,
++    main,
++    pair_rows,
++    render_markdown,
++)
++
++pytestmark = [pytest.mark.cpu_test, pytest.mark.l1]
++
++TARGETS = [f"<a_{i}><b_{i}><c_{i}>" for i in range(200)]
++CATALOG = set(TARGETS)
++CAT = "Office_Products"
++
++
++def filler(n: int = 50) -> list[str]:
++    return [f"<x_{i}><x_{i}><x_{i}>" for i in range(n)]
++
++
++def beams(target: str, rank: int | None) -> list[str]:
++    out = filler()
++    if rank is not None:
++        out[rank] = target
++    return out
++
++
++def cand(row: int, target: str, preds: list[str]) -> dict[str, Any]:
++    """A run.py record: has a ``row`` key, target followed by a newline."""
++    return {"row": row, "output": target + "\n", "predict": preds}
++
++
++def ref(target: str, preds: list[str]) -> dict[str, Any]:
++    """An evaluate.py record: no ``row`` key, indexed by position."""
++    return {"input": "prompt", "output": target + "\n", "predict": preds}
++
++
++def sides(
++    cand_hit: set[int], ref_hit: set[int]
++) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
++    """200 rows; each side hits at rank 0 on the rows in its set and misses elsewhere."""
++    c = [cand(i, t, beams(t, 0 if i in cand_hit else None)) for i, t in enumerate(TARGETS)]
++    r = [ref(t, beams(t, 0 if i in ref_hit else None)) for i, t in enumerate(TARGETS)]
++    return c, r
++
++
++def test_pair_rows_refuses_misaligned_targets_and_missing_rows() -> None:
++    with pytest.raises(ValueError, match="row 1: targets differ"):
++        pair_rows(
++            [cand(0, TARGETS[0], filler()), cand(1, TARGETS[1], filler())],
++            [ref(TARGETS[0], filler()), ref(TARGETS[2], filler())],
++        )
++    with pytest.raises(ValueError, match="row 3: not in the reference"):
++        pair_rows([cand(3, TARGETS[0], filler())], [ref(TARGETS[0], filler())])
++
++
++def test_pair_rows_by_row_key_or_by_position_and_refuses_bad_labels() -> None:
++    reference = [ref(t, filler()) for t in TARGETS[:10]]
++    pairs = pair_rows([cand(5, TARGETS[5], filler()), cand(7, TARGETS[7], filler())], reference)
++    assert [p[1] for p in pairs] == [reference[5], reference[7]]
++    plain = [{"output": t + "\n", "predict": filler()} for t in TARGETS[:3]]
++    assert len(pair_rows(plain, reference)) == 3
++    with pytest.raises(ValueError, match="row 1 .*duplicate"):
++        pair_rows([cand(1, TARGETS[1], filler())] * 2, reference)
++    with pytest.raises(ValueError, match="row -1 .*negative"):
++        pair_rows([cand(-1, TARGETS[0], filler())], reference)
++    with pytest.raises(ValueError, match="entry 1: no 'row' key"):
++        pair_rows([cand(0, TARGETS[0], filler()), plain[1]], reference)
++
++
++def test_bootstrap_is_seeded_and_brackets_the_mean() -> None:
++    diffs = [0.0, 1.0, -1.0, 0.0, 1.0, 1.0, 0.0, -1.0] * 5
++    assert bootstrap_ci(diffs, resamples=500, seed=3) == bootstrap_ci(diffs, resamples=500, seed=3)
++    assert bootstrap_ci(diffs, resamples=500, seed=3) != bootstrap_ci(diffs, resamples=500, seed=4)
++    assert bootstrap_ci(diffs, resamples=500, seed=3) == (-0.1, 0.35)  # pins method and stream
++    lo, hi = bootstrap_ci(diffs, resamples=500)
++    assert lo < sum(diffs) / len(diffs) < hi
++
++
++def test_identical_sides_have_zero_difference_and_pass() -> None:
++    hits = set(range(0, 200, 3))
++    c, r = sides(hits, hits)
++    report = compare(c, r, catalog=CATALOG, category=CAT, margin_pt=0.5)
++    assert report["diff"]["HR@10"]["mean"] == 0.0
++    assert report["diff"]["NDCG@10"]["ci95"] == [0.0, 0.0]
++    assert report["candidate"]["HR@1"] == pytest.approx(67 / 200)
++    assert report["noninferior_at_10"] is True
++
++
++def test_better_candidate_is_noninferior_and_worse_candidate_is_not() -> None:
++    all_rows = set(range(200))
++    c, r = sides(all_rows, all_rows - set(range(60)))  # candidate hits 60 more rows
++    better = compare(c, r, catalog=CATALOG, category=CAT, margin_pt=0.5)
++    assert better["diff"]["HR@10"]["mean"] == pytest.approx(0.3)
++    assert better["noninferior_at_10"] is True
++    c, r = sides(all_rows - set(range(60)), all_rows)
++    worse = compare(c, r, catalog=CATALOG, category=CAT, margin_pt=0.5)
++    assert worse["diff"]["HR@10"]["mean"] == pytest.approx(-0.3)
++    assert worse["noninferior_at_10"] is False
++    assert render_markdown(worse).rstrip().endswith(": not shown")
++    # a wide margin (in points) accepts it
++    assert compare(c, r, catalog=CATALOG, category=CAT, margin_pt=50.0)["noninferior_at_10"] is True
++
++
++def test_verdict_needs_both_hr_and_ndcg_lower_bounds_above_minus_margin() -> None:
++    # HR@10 equal on every row, but the candidate ranks the hit lower: only NDCG@10 drops
++    targets = TARGETS
++    c = [cand(i, t, beams(t, 5)) for i, t in enumerate(targets)]
++    r = [ref(t, beams(t, 0)) for t in targets]
++    report = compare(c, r, catalog=CATALOG, category=CAT, margin_pt=0.5)
++    assert report["diff"]["HR@10"]["ci95"] == [0.0, 0.0]
++    assert report["diff"]["NDCG@10"]["ci95"][0] < -0.005
++    assert report["noninferior_at_10"] is False
++
++
++def test_verdict_uses_the_lower_bound_in_points() -> None:
++    # 10 rows won and 10 lost: mean difference 0, lower bounds near -4.5 points
++    c, r = sides(set(range(10)), set(range(10, 20)))
++    report = compare(c, r, catalog=CATALOG, category=CAT, margin_pt=0.5)
++    assert report["diff"]["HR@10"]["mean"] == 0.0 and report["diff"]["NDCG@10"]["mean"] == 0.0
++    assert report["diff"]["HR@10"]["ci95"][0] < -0.02 < 0.02 < report["diff"]["HR@10"]["ci95"][1]
++    assert report["noninferior_at_10"] is False
++    assert compare(c, r, catalog=CATALOG, category=CAT, margin_pt=2.0)["noninferior_at_10"] is False
++    assert compare(c, r, catalog=CATALOG, category=CAT, margin_pt=10.0)["noninferior_at_10"] is True
++
++
++def test_verdict_fails_on_hr_alone() -> None:
++    # reference hits 100 rows at rank 9, candidate 50 other rows at rank 0: HR@10 -25, NDCG@10 up
++    c = [cand(i, t, beams(t, 0 if 100 <= i < 150 else None)) for i, t in enumerate(TARGETS)]
++    r = [ref(t, beams(t, 9 if i < 100 else None)) for i, t in enumerate(TARGETS)]
++    report = compare(c, r, catalog=CATALOG, category=CAT, margin_pt=0.5)
++    assert report["diff"]["HR@10"]["mean"] == pytest.approx(-0.25)
++    assert report["diff"]["NDCG@10"]["ci95"][0] > 0
++    assert report["noninferior_at_10"] is False
++
++
++def test_bootstrap_fills_every_chunk() -> None:
++    # 1,000 values: 4,000 resamples per chunk, so 10,000 resamples take three chunks
++    assert bootstrap_ci([0.25] * 1000) == (0.25, 0.25)
++
++
++def test_subset_run_is_scored_on_its_own_rows_and_rendered_in_points() -> None:
++    reference = [ref(t, beams(t, 0 if i == 1 else None)) for i, t in enumerate(TARGETS[:10])]
++    subset = [cand(i, TARGETS[i], beams(TARGETS[i], 0 if i in (1, 4) else None)) for i in (1, 4, 7)]
++    report = compare(subset, reference, catalog=CATALOG, category=CAT)
++    assert (report["paired_rows"], report["reference_rows"]) == (3, 10)
++    assert report["reference"]["HR@1"] == pytest.approx(1 / 3)
++    assert report["candidate"]["HR@1"] == pytest.approx(2 / 3)
++    text = render_markdown(report)
++    assert text.startswith(
++        "# MiniOneRec comparison: Office_Products, 3 of 10 reference rows paired"
++    )
++    assert "| HR@1 | 0.3333 | 0.6667 | +33.33 | [" in text
++
++
++def test_invalid_sids_are_counted_per_side_and_inputs_are_cleaned() -> None:
++    bad = "<a_9><b_9><c_9>"
++    t0, t1 = "<a_0><b_0><c_0>", "<a_1><b_1><c_1>"
++    valid = [f"<a_{i}><b_{i}><c_{i}>" for i in range(2, 9)]  # seven catalog SIDs as padding
++    c = [cand(0, t0, [f'"{t0}"\n', bad, bad, *valid]), cand(1, t1, [t1, bad, bad, *valid])]
++    r = [
++        {"input": "p", "output": [f'"{t0}"'], "predict": [t0 + "\n", t1, t0, *valid]},
++        ref(t1, [bad, t1, bad, *valid]),
++    ]
++    report = compare(c, r, catalog={t0, t1, *valid}, category=CAT)
++    assert report["candidate"]["invalid_sids_all"] == 4
++    assert report["reference"]["invalid_sids_all"] == 2
++    assert report["candidate"]["HR@1"] == 1.0 and report["reference"]["HR@1"] == 0.5
++    assert report["ks"] == [1, 3, 5, 10]
++
++
++def test_a_row_with_fewer_beams_than_the_rest_is_visible_in_the_report() -> None:
++    c = [cand(0, TARGETS[0], filler()), cand(1, TARGETS[1], filler(12))]
++    r = [ref(TARGETS[0], filler()), ref(TARGETS[1], filler())]
++    report = compare(c, r, catalog=CATALOG, category=CAT)
++    assert report["candidate"]["min_beams"] == 12 and report["reference"]["min_beams"] == 50
++    assert "Fewest beams in any row: candidate 12, reference 50." in render_markdown(report)
++
++
++def test_fewer_than_ten_beams_is_refused() -> None:
++    with pytest.raises(ValueError, match="no K=10 common"):
++        compare(
++            [cand(0, TARGETS[0], [TARGETS[0]] * 5)],
++            [ref(TARGETS[0], filler())],
++            catalog=CATALOG,
++            category=CAT,
++        )
++
++
++def test_empty_side_is_refused() -> None:
++    with pytest.raises(ValueError, match="the reference file is empty"):
++        compare([cand(0, TARGETS[0], filler())], [], catalog=CATALOG, category=CAT)
++
++
++def test_cli_writes_report_json_and_a_short_ascii_markdown(tmp_path: Path) -> None:
++    c, r = sides(set(range(200)), set(range(200)))
++    (tmp_path / "cand.json").write_text(json.dumps(c))
++    (tmp_path / "ref.json").write_text(json.dumps(r))
++    (tmp_path / "catalog.json").write_text(
++        json.dumps([[f"<a_{i}>", f"<b_{i}>", f"<c_{i}>"] for i in range(200)])
++    )
++    main(
++        [
++            "--candidate", str(tmp_path / "cand.json"),
++            "--reference", str(tmp_path / "ref.json"),
++            "--catalog", str(tmp_path / "catalog.json"),
++            "--category", "Office_Products",
++            "--out-dir", str(tmp_path / "out"),
++        ]
++    )  # fmt: skip
++    report = json.loads((tmp_path / "out" / "report.json").read_text())
++    assert report["category"] == "Office_Products" and report["margin_pt"] == 0.5
++    assert report["noninferior_at_10"] is True
++    text = (tmp_path / "out" / "report.md").read_text()
++    text.encode("ascii")
++    assert "| HR@10 | 1.0000 | 1.0000 | +0.00 | [+0.00, +0.00] |" in text
++    assert text.rstrip().splitlines()[-1].endswith("yes")
+diff --git a/tests/benchmarks/minionerec/test_convert_catalog.py b/tests/benchmarks/minionerec/test_convert_catalog.py
+new file mode 100644
+index 00000000..ede11350
+--- /dev/null
++++ b/tests/benchmarks/minionerec/test_convert_catalog.py
+@@ -0,0 +1,58 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM-GR project
++
++import json
++from pathlib import Path
++
++import pytest
++
++from benchmarks.minionerec.convert_catalog import convert, main
++
++pytestmark = [pytest.mark.cpu_test, pytest.mark.l1]
++
++INFO = "<a_2><b_1><c_1>\tThird\t12\n<a_1><b_1><c_1>\tFirst\t10\n<a_1><b_1><c_1>\tSecond\t11\n"
++# Values checked by hand: one shared SID, lines out of order.
++CATALOG = [["<a_1>", "<b_1>", "<c_1>"], ["<a_2>", "<b_1>", "<c_1>"]]
++SIDE = {"<a_1><b_1><c_1>": ["10", "11"], "<a_2><b_1><c_1>": ["12"]}
++TRIPLES = {
++    "format_version": 1,
++    "triples": [{"a": a, "b": "<b_1>", "c": "<c_1>"} for a in ("<a_1>", "<a_2>")],
++    "sentinels": {"begin": None, "end": None},
++    "relations": {
++        "first": ["<a_1>", "<a_2>"],
++        "a_to_b": {"<a_1>": ["<b_1>"], "<a_2>": ["<b_1>"]},
++        "ab_to_c": {'["<a_1>", "<b_1>"]': ["<c_1>"], '["<a_2>", "<b_1>"]': ["<c_1>"]},
++    },
++}
++REPORT = {
++    "info_sha256": "23eee6151c49ee1830a6c70936b96c129ef5b89783a1637b9d5d66b492aec3cd",
++    "items": 3,
++    "unique_sids": 2,
++    "shared_sids": 1,
++    "items_on_shared_sids": 2,
++    "distinct_a": 2,
++    "distinct_b": 1,
++    "distinct_c": 1,
++    "triples_written": 2,
++}
++
++
++def test_outputs_equal_the_original_converter(tmp_path: Path) -> None:
++    info = tmp_path / "info.txt"
++    info.write_text(INFO, encoding="utf-8")
++    out = tmp_path / "out"
++    assert main(["--info", str(info), "--output-dir", str(out)]) == 0
++    assert (out / "catalog.json").read_text() == json.dumps(CATALOG, indent=2) + "\n"
++    assert (out / "sid_to_items.json").read_text() == json.dumps(SIDE, indent=2) + "\n"
++    assert json.loads((out / "constraint_triples.json").read_text()) == TRIPLES
++    report = json.loads((out / "catalog_report.json").read_text())
++    assert report == {"info_file": str(info), **REPORT}
++    assert convert(info, out) == report
++
++
++def test_catalog_is_in_string_order_of_sids(tmp_path: Path) -> None:
++    info = tmp_path / "info.txt"
++    info.write_text("<a_2><b_1><c_1>\tA\t1\n<a_10><b_1><c_1>\tB\t2\n", encoding="utf-8")
++    convert(info, tmp_path)
++    catalog = json.loads((tmp_path / "catalog.json").read_text())
++    assert [tokens[0] for tokens in catalog] == ["<a_10>", "<a_2>"]  # string order, not numeric
+diff --git a/tests/benchmarks/minionerec/test_prepare.py b/tests/benchmarks/minionerec/test_prepare.py
+new file mode 100644
+index 00000000..d7430129
+--- /dev/null
++++ b/tests/benchmarks/minionerec/test_prepare.py
+@@ -0,0 +1,143 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM-GR project
++
++import hashlib
++import json
++import types
++from pathlib import Path
++
++import pytest
++
++from benchmarks.minionerec import prepare, upstream
++from benchmarks.minionerec.prompts import INSTRUCTION, user_prompt
++
++pytestmark = [pytest.mark.cpu_test, pytest.mark.l1]
++
++CATEGORY = "Office_Products"
++VOCAB = {"<a_1>": 10, "<b_2>": 11, "<c_3>": 12, "<a_4>": 20, "<b_5>": 21, "<c_6>": 22}
++INFO = "<a_1><b_2><c_3>\tFirst\t7\n<a_4><b_5><c_6>\tSecond\t8\n"
++CSV = (
++    "user_id,history_item_sid,item_sid\n"
++    "u1,\"['<a_1><b_2><c_3>']\",<a_4><b_5><c_6>\n"
++    "u2,\"['<a_4><b_5><c_6>', '<a_1><b_2><c_3>']\",<a_1><b_2><c_3>\n"
++)
++
++
++class FakeTokenizer:
++    bos_token_id, eos_token_id, unk_token_id = 1, 2, 0
++
++    def convert_tokens_to_ids(self, token: str) -> int:
++        return VOCAB.get(token, 0)
++
++    def encode(self, text: str, add_special_tokens: bool = True) -> list[int]:
++        if text in VOCAB:
++            return [VOCAB[text]]
++        return [1, len(text), 2] if add_special_tokens else [len(text)]
++
++
++@pytest.fixture  # type: ignore[misc]
++def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
++    mr, hf = tmp_path / "MiniOneRec", tmp_path / "hf"
++    upstream.info_path(mr, CATEGORY).parent.mkdir(parents=True)
++    upstream.info_path(mr, CATEGORY).write_text(INFO, encoding="utf-8")
++    upstream.eval_csv_path(mr, CATEGORY).parent.mkdir(parents=True)
++    upstream.eval_csv_path(mr, CATEGORY).write_text(CSV, encoding="utf-8")
++    ckpt = upstream.checkpoint_dir(hf, CATEGORY)
++    ckpt.mkdir(parents=True)
++    (ckpt / "config.json").write_text('{"use_cache": null, "x": 1}', encoding="utf-8")
++    (ckpt / "model.safetensors").write_bytes(b"weights")
++
++    def fake_build(
++        *, triples_path: Path, model: str, revision: None, output_path: Path
++    ) -> tuple[str, str, int]:
++        Path(output_path).write_bytes(b"table")
++        return "sha256:art", "sha256:tok", 100
++
++    monkeypatch.setattr(upstream, "check_checkout", lambda _: None)
++    monkeypatch.setitem(upstream.WEIGHTS_SHA256, CATEGORY, hashlib.sha256(b"weights").hexdigest())
++    monkeypatch.setattr(
++        prepare, "AutoTokenizer", types.SimpleNamespace(from_pretrained=lambda _: FakeTokenizer())
++    )
++    monkeypatch.setattr(prepare, "build_constraint_table", fake_build)
++    return {"mr": mr, "hf": hf, "ckpt": ckpt, "work": tmp_path / "work"}
++
++
++def run(s: dict[str, Path]) -> int:
++    return int(
++        prepare.main(
++            ["--minionerec-dir", str(s["mr"]), "--hf-dir", str(s["hf"]), "--category", CATEGORY]
++            + ["--work", str(s["work"])]
++        )
++    )
++
++
++def test_prepare_writes_the_work_folder(setup: dict[str, Path]) -> None:
++    assert run(setup) == 0
++    work = setup["work"]
++    assert (work / "model" / "model.safetensors").readlink() == setup["ckpt"] / "model.safetensors"
++    assert not (work / "model" / "config.json").is_symlink()
++    assert json.loads((work / "model" / "config.json").read_text()) == {"use_cache": True, "x": 1}
++    assert (setup["ckpt"] / "config.json").read_text() == '{"use_cache": null, "x": 1}'
++    assert (work / "constraint_table.safetensors").read_bytes() == b"table"
++    assert json.loads((work / "catalog" / "catalog.json").read_text()) == [
++        ["<a_1>", "<b_2>", "<c_3>"],
++        ["<a_4>", "<b_5>", "<c_6>"],
++    ]
++
++    first = [1, len(INSTRUCTION), len(user_prompt(["<a_1><b_2><c_3>"]))]
++    prompts = json.loads((work / "prompts.json").read_text())
++    assert prompts["category"] == CATEGORY
++    assert [r["row"] for r in prompts["rows"]] == [0, 1]
++    assert prompts["rows"][0] == {"row": 0, "prompt_ids": first, "target": "<a_4><b_5><c_6>"}
++    assert prompts["rows"][1]["target"] == "<a_1><b_2><c_3>"
++
++    record = json.loads((work / "prepare.json").read_text())
++    assert record["rows"] == 2
++    assert record["window"] == [10, 22]
++    assert record["use_cache_patched"] is True
++    assert record["minionerec_commit"] == upstream.MINIONEREC_COMMIT
++    assert record["hf_revision"] == upstream.HF_REVISION
++    assert record["catalog"]["items"] == 2
++    prompts_digest = "sha256:" + hashlib.sha256((work / "prompts.json").read_bytes()).hexdigest()
++    assert record["digests"] == {
++        "artifact": "sha256:art",
++        "tokenizer": "sha256:tok",
++        "prompts": prompts_digest,
++        "weights": "sha256:" + hashlib.sha256(b"weights").hexdigest(),
++    }
++
++
++def test_prepare_can_rerun_into_the_same_work_folder(setup: dict[str, Path]) -> None:
++    assert run(setup) == 0
++    assert run(setup) == 0
++
++
++def test_config_that_already_sets_use_cache_is_copied_unchanged(setup: dict[str, Path]) -> None:
++    (setup["ckpt"] / "config.json").write_text('{"use_cache":false}', encoding="utf-8")
++    run(setup)
++    assert (setup["work"] / "model" / "config.json").read_text() == '{"use_cache":false}'
++    assert json.loads((setup["work"] / "prepare.json").read_text())["use_cache_patched"] is False
++
++
++def test_prepare_refuses_weights_other_than_the_pin(setup: dict[str, Path]) -> None:
++    (setup["ckpt"] / "model.safetensors").write_bytes(b"other weights")
++    with pytest.raises(SystemExit, match="not the pinned"):
++        run(setup)
++
++
++def test_check_sid_tokens_returns_the_id_window() -> None:
++    assert prepare.check_sid_tokens(FakeTokenizer(), [["<a_1>", "<b_2>", "<c_3>"]]) == (10, 12)
++
++
++def test_check_sid_tokens_rejects_unknown_token() -> None:
++    with pytest.raises(ValueError, match="<a_9>"):
++        prepare.check_sid_tokens(FakeTokenizer(), [["<a_9>", "<b_2>", "<c_3>"]])
++
++
++def test_check_sid_tokens_rejects_split_token() -> None:
++    class Splitting(FakeTokenizer):
++        def encode(self, text: str, add_special_tokens: bool = True) -> list[int]:
++            return [5, 6]
++
++    with pytest.raises(ValueError, match="not a single token"):
++        prepare.check_sid_tokens(Splitting(), [["<a_1>", "<b_2>", "<c_3>"]])
+diff --git a/tests/benchmarks/minionerec/test_prompts.py b/tests/benchmarks/minionerec/test_prompts.py
+new file mode 100644
+index 00000000..810d8cdc
+--- /dev/null
++++ b/tests/benchmarks/minionerec/test_prompts.py
+@@ -0,0 +1,44 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM-GR project
++
++import pytest
++
++from benchmarks.minionerec.prompts import INSTRUCTION, encode, prompt_ids, user_prompt
++
++pytestmark = [pytest.mark.cpu_test, pytest.mark.l1]
++
++
++class LengthTokenizer:
++    """Encodes any text as [BOS, len(text), EOS], so expected ids are easy to hand-check."""
++
++    def __init__(self, bos_token_id: int | None = 1, eos_token_id: int = 2, repeat: int = 1):
++        self.bos_token_id = bos_token_id
++        self.eos_token_id = eos_token_id
++        self.repeat = repeat
++
++    def encode(self, text: str) -> list[int]:
++        bos = [] if self.bos_token_id is None else [self.bos_token_id] * self.repeat
++        return [*bos, len(text), *[self.eos_token_id] * self.repeat]
++
++
++def test_user_prompt_joins_history() -> None:
++    assert user_prompt(["<a_1><b_2><c_3>", "<a_4><b_5><c_6>"]) == (
++        "### User Input: \nCan you predict the next possible item the user may expect, given "
++        "the following chronological interaction history: <a_1><b_2><c_3>, <a_4><b_5><c_6>"
++        "\n\n### Response:\n"
++    )
++
++
++def test_prompt_ids_encode_instruction_and_user_text_separately() -> None:
++    history = ["<a_1><b_2><c_3>"]
++    ids = prompt_ids(LengthTokenizer(), history)
++    assert ids == [1, len(INSTRUCTION), len(user_prompt(history))]
++
++
++def test_encode_strips_repeated_bos_and_eos() -> None:
++    assert encode(LengthTokenizer(repeat=3), "abcd", bos=False) == [4]
++    assert encode(LengthTokenizer(repeat=3), "abcd", bos=True) == [1, 4]
++
++
++def test_encode_without_bos_id_adds_none() -> None:
++    assert encode(LengthTokenizer(bos_token_id=None), "abcd", bos=True) == [4]
+diff --git a/tests/benchmarks/minionerec/test_ranking_metrics.py b/tests/benchmarks/minionerec/test_ranking_metrics.py
+new file mode 100644
+index 00000000..843db683
+--- /dev/null
++++ b/tests/benchmarks/minionerec/test_ranking_metrics.py
+@@ -0,0 +1,101 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM-GR project
++
++import math
++
++import pytest
++
++from benchmarks.minionerec.ranking_metrics import (
++    TOPK,
++    clean_prediction,
++    clean_target,
++    evaluate_rows,
++    first_hit,
++    row_scores,
++)
++
++pytestmark = [pytest.mark.cpu_test, pytest.mark.l1]
++
++T0, T1, T2, T3 = (f"<a_{i}><b_{i}><c_{i}>" for i in range(4))
++
++
++def fill(n: int, tag: str = "x") -> list[str]:
++    """n distinct strings that match no target."""
++    return [f"<{tag}_{i}><{tag}_{i}><{tag}_{i}>" for i in range(n)]
++
++
++def test_hand_computed_metrics() -> None:
++    # hit ranks (0-based): row0 0, row1 2, row2 9, row3 none
++    preds = [
++        [T0] + fill(49),
++        fill(2) + [T1] + fill(47, "y"),
++        fill(9) + [T2] + fill(40, "z"),
++        fill(50, "w"),
++    ]
++    m = evaluate_rows(preds, [T0, T1, T2, T3])
++    assert m["HR@1"] == 0.25 and m["HR@3"] == 0.5 and m["HR@5"] == 0.5 and m["HR@10"] == 0.75
++    assert m["HR@20"] == 0.75 and m["HR@50"] == 0.75
++    assert m["NDCG@1"] == pytest.approx(0.25)
++    assert m["NDCG@3"] == pytest.approx((1 + 1 / math.log2(4)) / 4)  # (1 + 0.5) / 4
++    assert m["NDCG@5"] == pytest.approx(0.375)
++    assert m["NDCG@10"] == pytest.approx((1 + 1 / math.log2(4) + 1 / math.log2(11)) / 4)
++    assert (m["rows"], m["n_beam"], m["min_beams"], m["max_beams"]) == (4, 50, 50, 50)
++    assert m["not_in_catalog"] is None
++
++
++def test_row_scores_and_first_hit() -> None:
++    assert first_hit([T1, T0, T0], T0) == 1
++    assert first_hit([T1], T0) is None
++    s = row_scores([T1, T2, T0], T0, [1, 3])  # rank 2
++    assert s == {"HR@1": 0.0, "NDCG@1": 0.0, "HR@3": 1.0, "NDCG@3": pytest.approx(0.5)}
++    assert row_scores([T1], T0, [1]) == {"HR@1": 0.0, "NDCG@1": 0.0}
++
++
++def test_targets_in_both_calc_formats() -> None:
++    assert clean_target(['"<a_1><b_2><c_3>"']) == "<a_1><b_2><c_3>"
++    assert clean_target("<a_1><b_2><c_3>\n") == "<a_1><b_2><c_3>"
++    assert clean_target(' "<a_1><b_2><c_3>"\n') == "<a_1><b_2><c_3>"
++    # list branch strips quotes, then spaces, in that order and nothing else (as calc.py)
++    assert clean_target([' "<a_1>"']) == '"<a_1>'
++    assert clean_target(['"<a_1>" ']) == '<a_1>"'
++    assert clean_target(['"<a_1>"\n']) == '<a_1>"\n'
++    assert clean_prediction('"<a_1><b_2><c_3>"\n') == "<a_1><b_2><c_3>"
++    assert clean_prediction('\n"  <a_1>  "') == "<a_1>"
++
++
++def test_not_in_catalog_counts_only_up_to_the_hit() -> None:
++    catalog = {T0, T1, T2}
++    bad = "<q_9><q_9><q_9>"
++    # invalid at rank 0 and rank 3, hit at rank 1 -> only rank 0 counted
++    assert evaluate_rows([[bad, T0, T1, bad]], [T0], catalog)["not_in_catalog"] == 1
++    # no hit: every invalid prediction counts
++    assert evaluate_rows([[bad, T1, bad, bad]], [T0], catalog)["not_in_catalog"] == 3
++    # a hit that is itself outside the catalog is counted (catalog check comes first)
++    assert evaluate_rows([[bad, T1, T3, bad]], [T3], catalog)["not_in_catalog"] == 2
++    # counted across rows
++    m = evaluate_rows([[bad, T0], [T1, bad, T2]], [T0, T2], catalog)
++    assert m["not_in_catalog"] == 2
++
++
++def test_short_rows_drop_large_k_like_calc() -> None:
++    m = evaluate_rows([[T1, T0, T2, T3, T1], [T0]], [T0, T0])
++    assert m["n_beam"] == 5 and m["min_beams"] == 1 and m["max_beams"] == 5
++    assert "HR@10" not in m and "NDCG@10" not in m
++    assert [k for k in TOPK if f"HR@{k}" in m] == [1, 3, 5]
++    # row0 hits at rank 1, row1 at rank 0; the short row just cannot hit beyond its length
++    assert m["HR@1"] == 0.5 and m["HR@3"] == 1.0
++    assert m["NDCG@1"] == pytest.approx(0.5)
++    assert m["NDCG@3"] == pytest.approx((1 / math.log2(3) + 1) / 2)
++
++
++def test_n_beam_comes_from_the_first_row() -> None:
++    m = evaluate_rows([[T1], [T0, T1, T2, T3, T1]], [T0, T0])
++    assert m["n_beam"] == 1 and "HR@3" not in m
++    assert m["HR@1"] == 0.5
++
++
++def test_rejects_misaligned_or_empty_input() -> None:
++    with pytest.raises(ValueError, match="2 prediction rows but 1 targets"):
++        evaluate_rows([[T0], [T1]], [T0])
++    with pytest.raises(ValueError, match="no rows"):
++        evaluate_rows([], [])
+diff --git a/tests/benchmarks/minionerec/test_run.py b/tests/benchmarks/minionerec/test_run.py
+new file mode 100644
+index 00000000..13f240d1
+--- /dev/null
++++ b/tests/benchmarks/minionerec/test_run.py
+@@ -0,0 +1,221 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM-GR project
++
++import json
++from pathlib import Path
++from types import SimpleNamespace
++from typing import Any
++
++import pytest
++
++from benchmarks.minionerec import run
++from vllm_gr.sampling_params import BeamSearchParams
++
++pytestmark = [pytest.mark.cpu_test, pytest.mark.l1]
++
++VOCAB = {10: "<a_1>", 11: "<b_2>", 12: "<c_3>", 13: "<a_9>", 14: "<b_9>", 15: "<c_9>"}
++TARGET = "<a_1><b_2><c_3>"
++OTHER = "<a_9><b_9><c_9>"
++DIGESTS = {"artifact": "sha256:a", "tokenizer": "sha256:b", "prompts": "sha256:c"}
++
++
++class FakeTokenizer:
++    def convert_ids_to_tokens(self, ids: list[int]) -> list[str]:
++        return [VOCAB[i] for i in ids]
++
++
++class FakeEngine:
++    """Stands in for ``GRLLM``: every prompt gets 50 beams, the target first."""
++
++    instances: list["FakeEngine"] = []
++
++    def __init__(self, **kwargs: Any) -> None:
++        self.kwargs = kwargs
++        self.calls: list[list[str]] = []
++        self.dispatches = 0
++        FakeEngine.instances.append(self)
++
++    def collective_rpc(self, method: str) -> list[dict[str, Any]]:
++        assert method == "get_gr_beam_graph_runtime_stats"
++        return [{"runner": "Fake", "full_dispatches": self.dispatches}]
++
++    def __enter__(self) -> "FakeEngine":
++        return self
++
++    def __exit__(self, *exc: object) -> None:
++        return None
++
++    def beam_search(self, reqs: list[Any], params: Any, output_mode: str) -> list[SimpleNamespace]:
++        assert output_mode == "full" and params.max_tokens == 3
++        self.calls.append([r["cache_salt"] for r in reqs])
++        self.dispatches += 2
++        tails = [[10, 11, 12]] + [[13, 14, 15]] * 49
++        return [
++            SimpleNamespace(
++                sequences=[
++                    SimpleNamespace(tokens=list(r["prompt_token_ids"]) + t, cum_logprob=-float(i))
++                    for i, t in enumerate(tails)
++                ]
++            )
++            for r in reqs
++        ]
++
++
++def make_work(tmp_path: Path, n_rows: int) -> Path:
++    work = tmp_path / "work"
++    (work / "catalog").mkdir(parents=True)
++    (work / "prepare.json").write_text(
++        json.dumps({"category": "Office_Products", "digests": DIGESTS})
++    )
++    rows = [{"row": i, "prompt_ids": [1] * (i + 2), "target": TARGET} for i in range(n_rows)]
++    (work / "prompts.json").write_text(json.dumps({"category": "Office_Products", "rows": rows}))
++    (work / "catalog" / "catalog.json").write_text(json.dumps([["<a_1>", "<b_2>", "<c_3>"]]))
++    return work
++
++
++def install_fakes(monkeypatch: pytest.MonkeyPatch) -> type[FakeEngine]:
++    FakeEngine.instances = []
++    monkeypatch.setattr("vllm_gr.GRLLM", FakeEngine)
++    monkeypatch.setattr(
++        "transformers.AutoTokenizer.from_pretrained", lambda *_, **__: FakeTokenizer()
++    )
++    return FakeEngine
++
++
++def test_batch_sizes_are_full_batches_and_the_remainder() -> None:
++    assert run.batch_sizes_for(4866, 8) == [2, 8]
++    assert run.batch_sizes_for(4533, 8) == [5, 8]
++    assert run.batch_sizes_for(200, 8) == [8]
++
++
++def test_gr_config_follows_graph_mode_and_carries_the_table(tmp_path: Path) -> None:
++    table = tmp_path / "t.safetensors"
++    assert run.gr_config(table, DIGESTS, [8], enforce_eager=False)["beam_graph_enabled"] is True
++    assert run.gr_config(table, DIGESTS, [2, 8], enforce_eager=True) == {
++        "beam_graph_enabled": False, "beam_batch_sizes": [2, 8], "worker_decision": True,
++        "beam_width": [50] * 3, "candidate_width": [50] * 3, "max_decode_steps": 3,
++        "constraint_mode": "table", "constraint_table": {"path": str(table.resolve()),
++        "format": "constraint_table_v1", "backend": "cuda", "max_top_k": 50,
++        "digests": {"artifact": "sha256:a", "tokenizer": "sha256:b"}}}  # fmt: skip
++
++
++def test_beam_params_run_exactly_three_unsentineled_steps() -> None:
++    assert run.beam_params() == BeamSearchParams(beam_width=50, max_tokens=3, temperature=0.0,
++        ignore_eos=True, include_stop_str_in_output=True, begin_token=None, end_token=None,
++        length_penalty=0.0)  # fmt: skip
++
++
++def test_engine_kwargs_size_the_batch_budget_from_the_longest_prompt() -> None:
++    kw = run.engine_kwargs(
++        Path("/w/model"), {"g": 1}, batch_size=8, longest_prompt=300,
++        max_model_len=1024, gpu_memory_utilization=0.8, enforce_eager=False,
++    )  # fmt: skip
++    assert kw == {"model": "/w/model", "gr": {"g": 1}, "attention_config": {"backend": "CUSTOM"},
++        "async_scheduling": True, "enable_prefix_caching": True, "enable_chunked_prefill": False,
++        "max_model_len": 1024, "max_num_batched_tokens": 8 * 301, "max_num_seqs": 50,
++        "max_logprobs": 50, "gpu_memory_utilization": 0.8, "enforce_eager": False,
++        "seed": 0}  # fmt: skip
++
++
++def test_row_record_reads_three_new_tokens() -> None:
++    out = SimpleNamespace(
++        sequences=[
++            SimpleNamespace(tokens=[1, 2, *tail], cum_logprob=-float(i))
++            for i, tail in enumerate([[10, 11, 12]] + [[13, 14, 15]] * 49)
++        ]
++    )
++    rec = run.row_record(7, TARGET, [1, 2], out, FakeTokenizer(), {TARGET})
++    assert list(rec) == [
++        "row",
++        "output",
++        "predict",
++        "ids",
++        "scores",
++        "invalid",
++        "unique",
++        "reordered",
++    ]
++    assert rec["output"] == TARGET + "\n" and rec["predict"][:2] == [TARGET, OTHER]
++    assert rec["ids"][1] == [13, 14, 15] and rec["scores"][:2] == [-0.0, -1.0]
++    assert (rec["invalid"], rec["unique"], rec["reordered"]) == (49, 2, False)
++    with pytest.raises(RuntimeError, match="does not extend"):
++        run.row_record(7, TARGET, [9, 9], out, FakeTokenizer(), set())
++
++
++def test_main_warms_up_then_runs_row_ordered_batches(
++    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
++) -> None:
++    engine = install_fakes(monkeypatch)
++    work, out = make_work(tmp_path, 5), tmp_path / "out"
++    assert run.main(["--work", str(work), "--out-dir", str(out), "--batch-size", "2"]) == 0
++    (llm,) = engine.instances
++    assert llm.calls == [
++        ["warmup0", "warmup1"], ["row0", "row1"], ["row2", "row3"], ["row4"],
++    ]  # fmt: skip
++    assert llm.kwargs["gr"]["beam_batch_sizes"] == [1, 2]
++    assert llm.kwargs["model"] == str(work / "model")
++    records = json.loads((out / "predictions.json").read_text())
++    assert [r["row"] for r in records] == [0, 1, 2, 3, 4]
++    assert records[0]["invalid"] == 49 and records[0]["unique"] == 2
++    meta = json.loads((out / "run_meta.json").read_text())
++    assert (meta["category"], meta["rows"], meta["batch_size"]) == ("Office_Products", 5, 2)
++    assert meta["graph_mode"] == "graphs, replay observed" and len(meta["batch_ms"]) == 3
++    assert meta["graph_replay"]["dispatch_deltas"] == {"full_dispatches": 6}
++    assert meta["rows_reordered"] == 0
++    assert meta["gr"] == llm.kwargs["gr"]
++
++
++def test_main_limit_eager_and_prompt_length_guard(
++    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
++) -> None:
++    engine = install_fakes(monkeypatch)
++    work, out = make_work(tmp_path, 5), tmp_path / "out"
++    with pytest.raises(SystemExit, match="max-model-len"):
++        run.main(["--work", str(work), "--out-dir", str(out), "--max-model-len", "4"])
++    assert not engine.instances
++    flags = ["--limit", "3", "--enforce-eager", "--batch-size", "2"]
++    flags += ["--max-model-len", "8", "--gpu-memory-utilization", "0.5"]
++    run.main(["--work", str(work), "--out-dir", str(out), *flags])
++    (llm,) = engine.instances
++    assert len(json.loads((out / "predictions.json").read_text())) == 3
++    assert llm.kwargs["max_model_len"] == 8 and llm.kwargs["gpu_memory_utilization"] == 0.5
++    assert llm.kwargs["max_num_batched_tokens"] == 2 * (4 + 1)  # longest of 3 rows is 4
++    assert llm.kwargs["gr"]["beam_batch_sizes"] == [1, 2]
++    assert llm.kwargs["gr"]["beam_graph_enabled"] is False and llm.kwargs["enforce_eager"] is True
++    assert json.loads((out / "run_meta.json").read_text())["graph_mode"] == "eager"
++
++
++def test_row_record_ranks_beams_by_score_keeping_engine_order_on_ties() -> None:
++    tails = [[13, 14, 15], [10, 11, 12], [13, 14, 15], [10, 11, 12]]
++    scores = [-3.0, -1.0, -1.0, float("nan")]
++    out = SimpleNamespace(
++        sequences=[SimpleNamespace(tokens=[1, *t], cum_logprob=s) for t, s in zip(tails, scores)]
++    )
++    rec = run.row_record(0, TARGET, [1], out, FakeTokenizer(), {TARGET})
++    assert rec["scores"][:3] == [-1.0, -1.0, -3.0] and rec["scores"][3] != rec["scores"][3]
++    assert rec["predict"] == [TARGET, OTHER, OTHER, TARGET]
++    assert rec["ids"][1] == [13, 14, 15]
++    assert rec["reordered"] is True
++
++
++def test_replay_evidence_labels_only_observed_dispatches() -> None:
++    before = [{"runner": "R", "full_dispatches": 4, "gr_prefill_dispatches": {"replay:8": 1}}]
++    after = [{"runner": "R", "full_dispatches": 10, "gr_prefill_dispatches": {"replay:8": 3}}]
++    seen = run.replay_evidence(before, after, enforce_eager=False)
++    assert seen["label"] == "graphs, replay observed"
++    assert seen["dispatch_deltas"] == {"full_dispatches": 6, "gr_prefill_dispatches.replay:8": 2}
++    assert run.replay_evidence(before, before, enforce_eager=False)["label"] == (
++        "graphs enabled, replay not observed"
++    )
++    failed = run.replay_evidence("RuntimeError: no stats", after, enforce_eager=False)
++    assert failed["label"] == "graphs enabled, replay not observed"
++    assert failed["error"] == "RuntimeError: no stats" and failed["dispatch_deltas"] == {}
++    assert run.replay_evidence(before, after, enforce_eager=True)["label"] == "eager"
++
++
++def test_graph_counters_never_fail_a_run() -> None:
++    class NoStats:
++        def collective_rpc(self, method: str) -> list[dict[str, Any]]:
++            raise RuntimeError("not supported")
++
++    assert run.graph_counters(NoStats()) == "RuntimeError: not supported"
+diff --git a/tests/benchmarks/minionerec/test_upstream.py b/tests/benchmarks/minionerec/test_upstream.py
+new file mode 100644
+index 00000000..e6fa30f6
+--- /dev/null
++++ b/tests/benchmarks/minionerec/test_upstream.py
+@@ -0,0 +1,143 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM-GR project
++
++import hashlib
++import os
++import subprocess
++import sys
++from pathlib import Path
++
++import pytest
++
++from benchmarks.minionerec import upstream
++from benchmarks.minionerec.upstream import check_checkout, read_info, read_test_rows
++
++pytestmark = [pytest.mark.cpu_test, pytest.mark.l1]
++
++STEM = "Office_Products_5_2016-10-2018-11"
++GOOD_LINE = "<a_1><b_2><c_3>\tTitle\t7"
++
++
++def git(repo: Path, *args: str) -> str:
++    cmd = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com"]
++    cmd += ["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *args]
++    return subprocess.run(cmd, capture_output=True, text=True, check=True).stdout.strip()
++
++
++def make_repo(root: Path) -> tuple[Path, str]:
++    """A committed repo holding one info file; return it and its HEAD."""
++    repo = root / "MiniOneRec"
++    info = upstream.info_path(repo, "Office_Products")
++    info.parent.mkdir(parents=True)
++    info.write_text(GOOD_LINE + "\n", encoding="utf-8")
++    git(repo, "init", "-q")
++    git(repo, "add", "-A")
++    git(repo, "commit", "-q", "-m", "init")
++    return repo, git(repo, "rev-parse", "HEAD")
++
++
++def write_lines(tmp_path: Path, lines: list[str], newline: str = "\n") -> Path:
++    path = tmp_path / "info.txt"
++    path.write_bytes((newline.join(lines) + newline).encode("utf-8"))
++    return path
++
++
++def test_paths_follow_the_checkout_layout() -> None:
++    assert upstream.info_path(Path("M"), "Office_Products") == Path(
++        f"M/data/Amazon/info/{STEM}.txt"
++    )
++    assert upstream.eval_csv_path(Path("M"), "Office_Products").name == f"{STEM}.csv"
++    assert upstream.checkpoint_dir(Path("H"), "Industrial_and_Scientific") == Path(
++        "H/Industrial_ckpt"
++    )
++
++
++def test_checkpoint_patterns_fetch_only_what_loading_needs() -> None:
++    patterns = upstream.checkpoint_patterns("Industrial_and_Scientific")
++    assert "Industrial_ckpt/model.safetensors" in patterns
++    assert "Industrial_ckpt/config.json" in patterns
++    assert all(p.startswith("Industrial_ckpt/") and "*" not in p for p in patterns)
++    assert not any(p.endswith((".pth", ".pt", ".bin", ".py")) for p in patterns)
++    assert set(upstream.WEIGHTS_SHA256) == set(upstream.CATEGORIES)
++
++
++def test_file_sha256_streams_the_file(tmp_path: Path) -> None:
++    path = tmp_path / "w.bin"
++    path.write_bytes(b"x" * 3_000_000)
++    assert upstream.file_sha256(path) == hashlib.sha256(b"x" * 3_000_000).hexdigest()
++
++
++def test_read_info_parses_rows_with_crlf(tmp_path: Path) -> None:
++    rows = read_info(write_lines(tmp_path, [GOOD_LINE, "<a_4><b_5><c_6>\tOther\t8"], "\r\n"))
++    assert rows[0] == ("<a_1><b_2><c_3>", ("<a_1>", "<b_2>", "<c_3>"), "Title", "7")
++    assert rows[1].item_id == "8"
++
++
++@pytest.mark.parametrize(  # type: ignore[misc]
++    "line",
++    [
++        "<a_1><b_2>\tTitle\t7",
++        "<b_1><a_2><c_3>\tTitle\t7",
++        "<a_1><b_2><c_3>\tTitle",
++        "",
++    ],
++)
++def test_read_info_rejects_a_bad_line_with_its_position(tmp_path: Path, line: str) -> None:
++    with pytest.raises(ValueError, match=r"info\.txt:2:"):
++        read_info(write_lines(tmp_path, [GOOD_LINE, line]))
++
++
++def test_read_info_rejects_an_empty_file(tmp_path: Path) -> None:
++    path = tmp_path / "info.txt"
++    path.write_text("")
++    with pytest.raises(ValueError, match="empty"):
++        read_info(path)
++
++
++def test_read_test_rows_matches_the_pandas_parse(tmp_path: Path) -> None:
++    # Expected rows are what pandas.read_csv plus literal_eval returns for this file.
++    path = tmp_path / "test.csv"
++    path.write_text(
++        "item_sid,user_id,history_item_sid,title\n"
++        '<a_9><b_9><c_9>,u1,"[\'<a_1><b_2><c_3>\', \'<a_4><b_5><c_6>\']","He said ""hi"", twice"\n'
++        "<a_4><b_5><c_6>,u2,\"['<a_1><b_2><c_3>']\",x\n",
++        encoding="utf-8",
++    )
++    assert read_test_rows(path) == [
++        upstream.EvalRow(["<a_1><b_2><c_3>", "<a_4><b_5><c_6>"], "<a_9><b_9><c_9>"),
++        upstream.EvalRow(["<a_1><b_2><c_3>"], "<a_4><b_5><c_6>"),
++    ]
++
++
++@pytest.mark.parametrize(
++    "change, error", [("untracked", ""), ("commit", "expected"), ("edit", "changed")]
++)  # type: ignore[misc]
++def test_check_checkout_pins_commit_and_tracked_files(
++    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str, error: str
++) -> None:
++    repo, head = make_repo(tmp_path)
++    monkeypatch.setattr(upstream, "MINIONEREC_COMMIT", head)
++    target = (
++        repo / "untracked.txt"
++        if change == "untracked"
++        else upstream.info_path(repo, "Office_Products")
++    )
++    target.write_text(GOOD_LINE)
++    if change == "commit":
++        git(repo, "commit", "-q", "-am", "second")
++    if error:
++        with pytest.raises(SystemExit, match=error):
++            check_checkout(repo)
++    else:
++        check_checkout(repo)
++
++
++def test_run_recipe_reads_the_pins_then_refuses_a_llama_path(tmp_path: Path) -> None:
++    script = Path(__file__).parents[3] / "benchmarks" / "minionerec" / "run_recipe.sh"
++    env = {**os.environ, "REF_PYTHON": "/bin/true"}  # passes the import check; never run after it
++    env["PATH"] = f"{Path(sys.executable).parent}{os.pathsep}{env['PATH']}"
++    bad = subprocess.run(
++        ["bash", str(script), "Office_Products", str(tmp_path / "llama")],
++        env=env, capture_output=True, text=True, timeout=120,
++    )  # fmt: skip
++    assert (bad.returncode, bad.stderr.strip()) == (2, "WORKDIR must not contain llama or gpt2")
+diff --git a/tests/e2e/minionerec_accuracy_gate.py b/tests/e2e/minionerec_accuracy_gate.py
+new file mode 100644
+index 00000000..f6e948b0
+--- /dev/null
++++ b/tests/e2e/minionerec_accuracy_gate.py
+@@ -0,0 +1,68 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM-GR project
++"""Checks for the MiniOneRec accuracy gate, apart from the GPU run so they test on a host."""
++
++from collections.abc import Mapping, Sequence
++from typing import Any
++
++from benchmarks.minionerec.compare import MARGIN_PT
++from benchmarks.minionerec.ranking_metrics import (
++    clean_prediction,
++    clean_target,
++    evaluate_rows,
++)
++from benchmarks.minionerec.run import BEAM_WIDTH
++
++GATED = ("HR@10", "NDCG@10")
++REPLAY_OBSERVED = "graphs, replay observed"
++
++
++def summarize(
++    records: Sequence[Mapping[str, Any]],
++    prepared: Mapping[str, Any],
++    run_meta: Mapping[str, Any],
++) -> dict[str, Any]:
++    """One run's input identity, output validity, graph evidence and calc.py metrics."""
++    metrics = evaluate_rows(
++        [[clean_prediction(s) for s in r["predict"]] for r in records],
++        [clean_target(r["output"]) for r in records],
++    )
++    return {
++        "category": prepared["category"],
++        "rows": len(records),
++        "prompts_digest": prepared["digests"]["prompts"],
++        "invalid_sids": sum(r["invalid"] for r in records),
++        "min_unique_beams": min(r["unique"] for r in records),
++        "graph_mode": run_meta["graph_mode"],
++        "metrics": {k: v for k, v in metrics.items() if k.startswith(("HR@", "NDCG@"))},
++    }
++
++
++def gate_failures(
++    summary: Mapping[str, Any], expected: Mapping[str, Any], *, margin_pt: float = MARGIN_PT
++) -> list[str]:
++    """Every way ``summary`` misses its baseline entry; an empty list passes.
++
++    Each K=10 metric must reach ``evaluate.py``'s value minus ``margin_pt`` points, the
++    margin of the pull request's claim. Equality passes.
++    """
++    failures = [
++        f"{key} {summary[key]!r} differs from the baseline {expected[key]!r}"
++        for key in ("rows", "prompts_digest")
++        if summary[key] != expected[key]
++    ]
++    if summary["invalid_sids"]:
++        failures.append(f"{summary['invalid_sids']} predicted SIDs are not in the catalog")
++    if summary["min_unique_beams"] != BEAM_WIDTH:
++        failures.append(f"a row has {summary['min_unique_beams']} distinct beams, not {BEAM_WIDTH}")
++    if summary["graph_mode"] != REPLAY_OBSERVED:
++        failures.append(f"graph mode is {summary['graph_mode']!r}, not {REPLAY_OBSERVED!r}")
++    for key in GATED:
++        reference = expected["evaluate_py"][key]
++        floor = reference - margin_pt / 100
++        if (value := summary["metrics"][key]) < floor:
++            failures.append(
++                f"{key} {value:.4f} is below {floor:.4f} "
++                f"(evaluate.py {reference:.4f} minus {margin_pt} points)"
++            )
++    return failures
+diff --git a/tests/e2e/test_minionerec_accuracy_gate.py b/tests/e2e/test_minionerec_accuracy_gate.py
+new file mode 100644
+index 00000000..c9db2fc3
+--- /dev/null
++++ b/tests/e2e/test_minionerec_accuracy_gate.py
+@@ -0,0 +1,81 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM-GR project
++"""The MiniOneRec accuracy gate fails on every miss and passes at its floor."""
++
++from typing import Any
++
++import pytest
++
++from benchmarks.minionerec import upstream
++from tests.e2e.minionerec_accuracy_gate import REPLAY_OBSERVED, gate_failures, summarize
++from tests.helpers.baseline import get_baseline_path, read_baseline
++
++pytestmark = [pytest.mark.l1, pytest.mark.cpu_test]
++
++EXPECTED = {
++    "rows": 2,
++    "prompts_digest": "sha256:p",
++    "evaluate_py": {"HR@10": 0.5, "NDCG@10": 0.25},
++}
++
++
++def passing(**changes: Any) -> dict[str, Any]:
++    summary = {
++        "rows": 2,
++        "prompts_digest": "sha256:p",
++        "invalid_sids": 0,
++        "min_unique_beams": 50,
++        "graph_mode": REPLAY_OBSERVED,
++        "metrics": {"HR@10": 0.495, "NDCG@10": 0.245},
++    }
++    return summary | changes
++
++
++def test_summarize_scores_records_as_calc_py() -> None:
++    filler = [f"<x_{i}><x_{i}><x_{i}>" for i in range(50)]
++    valid: dict[str, Any] = {"invalid": 0, "unique": 50}
++    records = [
++        {"output": "<a_1><b_1><c_1>\n", "predict": ["<a_1><b_1><c_1>", *filler[1:]], **valid},
++        {"output": "<a_2><b_2><c_2>\n", "predict": filler, **valid},
++    ]
++    summary = summarize(
++        records,
++        {"category": "Office_Products", "digests": {"prompts": "sha256:p"}},
++        {"graph_mode": REPLAY_OBSERVED},
++    )
++    assert summary["rows"] == 2 and summary["prompts_digest"] == "sha256:p"
++    assert summary["metrics"]["HR@1"] == summary["metrics"]["HR@10"] == 0.5
++    assert summary["metrics"]["NDCG@10"] == 0.5
++
++
++def test_a_run_at_the_floor_passes() -> None:
++    assert gate_failures(passing(), EXPECTED, margin_pt=0.5) == []
++
++
++@pytest.mark.parametrize(  # type: ignore[misc]
++    "changes,reason",
++    [
++        ({"metrics": {"HR@10": 0.4949, "NDCG@10": 0.25}}, "HR@10 0.4949 is below 0.4950"),
++        ({"metrics": {"HR@10": 0.5, "NDCG@10": 0.2449}}, "NDCG@10 0.2449 is below 0.2450"),
++        ({"rows": 1}, "rows 1 differs"),
++        ({"prompts_digest": "sha256:q"}, "prompts_digest 'sha256:q' differs"),
++        ({"invalid_sids": 3}, "3 predicted SIDs are not in the catalog"),
++        ({"min_unique_beams": 49}, "49 distinct beams"),
++        ({"graph_mode": "graphs enabled, replay not observed"}, "replay not observed"),
++    ],
++)
++def test_each_miss_fails_with_its_reason(changes: dict[str, Any], reason: str) -> None:
++    (failure,) = gate_failures(passing(**changes), EXPECTED, margin_pt=0.5)
++    assert reason in failure
++
++
++def test_the_baseline_covers_every_category_at_k10() -> None:
++    baseline = read_baseline(get_baseline_path("minionerec_accuracy.json"))
++    assert baseline["inputs"] == {
++        "minionerec_commit": upstream.MINIONEREC_COMMIT,
++        "hf_repo": upstream.HF_REPO,
++        "hf_revision": upstream.HF_REVISION,
++    }
++    assert set(baseline["categories"]) == set(upstream.CATEGORIES)
++    for entry in baseline["categories"].values():
++        assert set(entry["evaluate_py"]) == {"HR@10", "NDCG@10"}
+diff --git a/tests/e2e/test_minionerec_accuracy_gpu.py b/tests/e2e/test_minionerec_accuracy_gpu.py
+new file mode 100644
+index 00000000..3a43756a
+--- /dev/null
++++ b/tests/e2e/test_minionerec_accuracy_gpu.py
+@@ -0,0 +1,89 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM-GR project
++"""Gate MiniOneRec HR@10 and NDCG@10 on the full public Amazon test splits."""
++
++import json
++import os
++import subprocess
++import sys
++from pathlib import Path
++
++import pytest
++
++from benchmarks.minionerec import upstream
++from tests.e2e.minionerec_accuracy_gate import gate_failures, summarize
++from tests.helpers.baseline import get_baseline_path, read_baseline
++from tests.helpers.paths import REPO_ROOT
++from tests.helpers.result import read_json, write_json
++
++pytestmark = [
++    pytest.mark.gpu_test,
++    pytest.mark.model_test,
++    pytest.mark.l4,
++    pytest.mark.slow,
++    pytest.mark.timeout(0),
++]
++
++OUTPUT_ENV = "MINIONEREC_ACCURACY_OUTPUT_DIR"
++BASELINE = get_baseline_path("minionerec_accuracy.json")
++
++
++def _python(module: str, *args: str) -> None:
++    """Run one benchmark step in a fresh process, as the recipe does."""
++    subprocess.run([sys.executable, "-m", module, *args], cwd=REPO_ROOT, check=True)
++
++
++@pytest.fixture(scope="module")  # type: ignore[misc]
++def output_dir() -> Path:
++    if not (output := os.environ.get(OUTPUT_ENV, "")):
++        pytest.skip(f"Set {OUTPUT_ENV} to opt in to the MiniOneRec accuracy gate")
++    return Path(output).resolve()
++
++
++@pytest.fixture(scope="module")  # type: ignore[misc]
++def minionerec_dir(output_dir: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
++    """MiniOneRec at its pin: ``MINIONEREC_DIR`` when set, else a shallow fetch."""
++    if existing := os.environ.get("MINIONEREC_DIR"):
++        return Path(existing).resolve()
++    checkout: Path = tmp_path_factory.mktemp("MiniOneRec")
++    for args in (
++        ["init", "--quiet"],
++        ["fetch", "--quiet", "--depth", "1", upstream.MINIONEREC_URL, upstream.MINIONEREC_COMMIT],
++        ["-c", "advice.detachedHead=false", "checkout", "--quiet", "FETCH_HEAD"],
++    ):
++        subprocess.run(["git", "-C", str(checkout), *args], check=True)
++    return checkout
++
++
++@pytest.mark.parametrize("category", sorted(upstream.CATEGORIES))  # type: ignore[misc]
++def test_minionerec_accuracy(
++    category: str, output_dir: Path, minionerec_dir: Path, tmp_path: Path
++) -> None:
++    expected = read_baseline(BASELINE)["categories"][category]
++    out = output_dir / category
++    from huggingface_hub import snapshot_download
++
++    # Into the Hugging Face cache, as for the other model tests.
++    hf_dir = snapshot_download(
++        upstream.HF_REPO,
++        revision=upstream.HF_REVISION,
++        allow_patterns=upstream.checkpoint_patterns(category),
++    )
++    work = tmp_path / "work"
++    _python(
++        "benchmarks.minionerec.prepare",
++        *("--minionerec-dir", str(minionerec_dir), "--hf-dir", hf_dir),
++        *("--category", category, "--work", str(work)),
++    )
++    _python("benchmarks.minionerec.run", "--work", str(work), "--out-dir", str(out))
++
++    summary = summarize(
++        json.loads((out / "predictions.json").read_text(encoding="utf-8")),
++        read_json(work / "prepare.json"),
++        read_json(out / "run_meta.json"),
++    )
++    failures = gate_failures(summary, expected)
++    write_json(out / "gate.json", {**summary, "baseline": expected, "failures": failures})
++    print(f"{category}: {summary['metrics']}")
++    if failures:
++        pytest.fail(f"{category}: " + "; ".join(failures))
+-- 
+2.43.0
+
+
+From 63a744f2c93e7fc156ae1a2b2f777bc6901bcc9a Mon Sep 17 00:00:00 2001
+From: "Lisa W." <44722468+lisawocado@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 20:17:34 +0000
+Subject: [PATCH 2/2] [CUDA] Apply the table Beam precision defaults to Qwen2
+
+Compiled BF16 constraint-table Beam on CUDA keeps eager rounding
+(emulate_precision_casts) and an FP32 head only for Qwen3. Qwen2 models
+take the same direct Qwen logits path, so apply the same defaults to
+them. The unconstrained Qwen3 setting (no persistent reductions) stays
+Qwen3-only, since it is about the Q/K RMSNorm that Qwen2 does not have.
+
+Signed-off-by: Lisa W. <44722468+lisawocado@users.noreply.github.com>
+---
+ tests/platforms/test_builtin_integrations.py |  5 ++++-
+ vllm_gr/platforms/cuda_family.py             | 11 ++++++++---
+ 2 files changed, 12 insertions(+), 4 deletions(-)
+
+diff --git a/tests/platforms/test_builtin_integrations.py b/tests/platforms/test_builtin_integrations.py
+index 6059a33d..eb22dbde 100644
+--- a/tests/platforms/test_builtin_integrations.py
++++ b/tests/platforms/test_builtin_integrations.py
+@@ -191,6 +191,9 @@ def test_cuda_beam_compile_reduction_order(
+     [
+         ("qwen3", torch.bfloat16, True, None, CompilationMode.VLLM_COMPILE, True),
+         ("qwen3", torch.bfloat16, False, None, CompilationMode.VLLM_COMPILE, True),
++        ("qwen2", torch.bfloat16, True, None, CompilationMode.VLLM_COMPILE, True),
++        # Qwen2 has no Q/K RMSNorm, so unconstrained Beam keeps persistent reductions.
++        ("qwen2", torch.bfloat16, False, None, CompilationMode.VLLM_COMPILE, False),
+         ("qwen3", torch.float16, True, None, CompilationMode.VLLM_COMPILE, False),
+         ("qwen3", torch.float16, False, None, CompilationMode.VLLM_COMPILE, False),
+         ("qwen3", torch.bfloat16, True, "fp8", CompilationMode.VLLM_COMPILE, False),
+@@ -201,7 +204,7 @@ def test_cuda_beam_compile_reduction_order(
+     ],
+ )
+ @pytest.mark.parametrize("explicit_precision", [False, True])  # type: ignore[misc]
+-def test_cuda_qwen3_beam_precision_defaults(
++def test_cuda_qwen_beam_precision_defaults(
+     model_type: str,
+     dtype: torch.dtype,
+     table: bool,
+diff --git a/vllm_gr/platforms/cuda_family.py b/vllm_gr/platforms/cuda_family.py
+index 37770f9f..45a884f2 100644
+--- a/vllm_gr/platforms/cuda_family.py
++++ b/vllm_gr/platforms/cuda_family.py
+@@ -26,6 +26,8 @@ CANONICAL_CONSTRAINT_BACKEND = "cuda"
+ DEFAULT_WORKER_DECISION = True
+ SUPPORTS_UNCONSTRAINED = True
+ SUPPORTS_DYNAMIC_WIDTH = True
++# Dense Qwen families whose compiled BF16 table Beam keeps eager rounding and an FP32 head.
++TABLE_PRECISION_MODEL_TYPES = frozenset({"qwen2", "qwen3"})
+ 
+ 
+ def check_and_update_gr_config(config: VllmConfig, platform_name: str = "CUDA") -> None:
+@@ -42,20 +44,23 @@ def check_and_update_gr_config(config: VllmConfig, platform_name: str = "CUDA")
+         return
+     compilation = config.compilation_config
+     model = config.model_config
++    model_type = model.hf_text_config.model_type
+     if (
+         compilation.mode is CompilationMode.VLLM_COMPILE
+         and compilation.backend == "inductor"
+         and model.dtype == torch.bfloat16
+-        and model.hf_text_config.model_type == "qwen3"
+         and model.quantization is None
+     ):
+-        if gr.constraint_config.mode is ConstraintMode.TABLE:
++        if (
++            gr.constraint_config.mode is ConstraintMode.TABLE
++            and model_type in TABLE_PRECISION_MODEL_TYPES
++        ):
+             # Keep eager BF16 rounding boundaries and preserve the order
+             # of close constrained logits with FP32 projection output.
+             compilation.inductor_compile_config.setdefault("emulate_precision_casts", True)
+             if getattr(model.hf_config, "head_dtype", None) is None:
+                 model.hf_config.head_dtype = "float32"
+-        elif gr.constraint_config.mode is ConstraintMode.NONE:
++        elif gr.constraint_config.mode is ConstraintMode.NONE and model_type == "qwen3":
+             # Persistent tiling changes the Q/K RMSNorm reduction order.
+             compilation.inductor_compile_config.setdefault("triton.persistent_reductions", False)
+     if compilation.mode is not CompilationMode.NONE and compilation.backend == "inductor":
+-- 
+2.43.0
+

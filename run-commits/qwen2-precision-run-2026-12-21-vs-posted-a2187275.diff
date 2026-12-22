@@ -1,0 +1,43 @@
+diff --git a/vllm_gr/models/__init__.py b/vllm_gr/models/__init__.py
+index 98e01c61..b87e49be 100644
+--- a/vllm_gr/models/__init__.py
++++ b/vllm_gr/models/__init__.py
+@@ -43,6 +43,8 @@ _DEFAULT_FEATURES = ModelFeatures()
+ _FEATURES = {
+     "qwen2": ModelFeatures(preserve_bf16_rounding=True),
+     "qwen3": ModelFeatures(preserve_bf16_rounding=True, fused_qkv=True, qk_norm=True),
++    # Qwen3-MoE has Q/K norm too. qk_norm is only read together with
++    # preserve_bf16_rounding, which this model does not set.
+     "qwen3_moe": ModelFeatures(fused_qkv=True, unquantized_moe=True),
+ }
+ 
+diff --git a/vllm_gr/platforms/cuda_family.py b/vllm_gr/platforms/cuda_family.py
+index 5c76252a..df1a8d84 100644
+--- a/vllm_gr/platforms/cuda_family.py
++++ b/vllm_gr/platforms/cuda_family.py
+@@ -43,12 +43,11 @@ def check_and_update_gr_config(config: VllmConfig, platform_name: str = "CUDA")
+         return
+     compilation = config.compilation_config
+     model = config.model_config
+-    features = model_features(model.hf_text_config.model_type)
+     if (
+         compilation.mode is CompilationMode.VLLM_COMPILE
+         and compilation.backend == "inductor"
+         and model.dtype == torch.bfloat16
+-        and features.preserve_bf16_rounding
++        and model_features(model.hf_text_config.model_type).preserve_bf16_rounding
+         and model.quantization is None
+     ):
+         if gr.constraint_config.mode is ConstraintMode.TABLE:
+@@ -57,7 +56,10 @@ def check_and_update_gr_config(config: VllmConfig, platform_name: str = "CUDA")
+             compilation.inductor_compile_config.setdefault("emulate_precision_casts", True)
+             if getattr(model.hf_config, "head_dtype", None) is None:
+                 model.hf_config.head_dtype = "float32"
+-        elif gr.constraint_config.mode is ConstraintMode.NONE and features.qk_norm:
++        elif (
++            gr.constraint_config.mode is ConstraintMode.NONE
++            and model_features(model.hf_text_config.model_type).qk_norm
++        ):
+             # Persistent tiling changes the Q/K RMSNorm reduction order.
+             compilation.inductor_compile_config.setdefault("triton.persistent_reductions", False)
+     if compilation.mode is not CompilationMode.NONE and compilation.backend == "inductor":
