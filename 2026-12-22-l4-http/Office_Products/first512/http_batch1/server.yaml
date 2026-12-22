@@ -1,0 +1,36 @@
+model: /home/ray/prd2-http/wd/work/Office_Products/model
+gr:
+  beam_graph_enabled: true
+  beam_batch_sizes:
+  - 1
+  worker_decision: true
+  beam_width:
+  - 50
+  - 50
+  - 50
+  candidate_width:
+  - 50
+  - 50
+  - 50
+  max_decode_steps: 3
+  constraint_mode: table
+  constraint_table:
+    path: /home/ray/prd2-http/wd/work/Office_Products/constraint_table.safetensors
+    format: constraint_table_v1
+    backend: cuda
+    max_top_k: 50
+    digests:
+      artifact: sha256:06ad48a37616ea8ab926ac5e691de780bcc9993d312c25ae7d8fe4c00f35b29d
+      tokenizer: sha256:f942ca3990212c6cdd68b657bf7950dadc4bf421960a429c12bccdee63bfc1ab
+attention_config:
+  backend: CUSTOM
+async_scheduling: true
+enable_prefix_caching: true
+enable_chunked_prefill: false
+max_model_len: 1024
+max_num_batched_tokens: 1024
+max_num_seqs: 50
+max_logprobs: 50
+gpu_memory_utilization: 0.8
+enforce_eager: false
+seed: 0

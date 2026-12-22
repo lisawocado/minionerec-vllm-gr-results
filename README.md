@@ -17,6 +17,9 @@ An unconstrained Beam baseline on an NVIDIA L4 with vLLM 0.36.0rc0 (December 22,
 against vLLM's own beam search with per-row predictions, plus a rerun of the recipe with the
 Constraint Table, is in [`2026-12-22-l4-unconstrained/`](2026-12-22-l4-unconstrained/README.md).
 
+The recipe over HTTP on an NVIDIA L4 with vLLM 0.36.0rc0 (December 22, 2026), with per-row
+predictions, is in [`2026-12-22-l4-http/`](2026-12-22-l4-http/README.md).
+
 ## Setup
 
 - Hardware: one NVIDIA A100-SXM4-40GB on Google Colab, driver 580.82.07, CUDA 13.0

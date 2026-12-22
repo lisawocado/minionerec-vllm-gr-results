@@ -1,0 +1,30 @@
+{
+  "category": "Industrial_and_Scientific",
+  "minionerec_commit": "0cbd94de9ea58c59a6b05d4d1dbda7edf8d5b3b1",
+  "hf_revision": "365a03fc6601ed36abd69cc9a0a59025a3d31cdc",
+  "checkpoint_dir": "/home/ray/prd2-http/wd/hf/Industrial_ckpt",
+  "rows": 4533,
+  "window": [
+    151665,
+    152224
+  ],
+  "use_cache_patched": true,
+  "catalog": {
+    "info_file": "/home/ray/prd2-http/wd/MiniOneRec/data/Amazon/info/Industrial_and_Scientific_5_2016-10-2018-11.txt",
+    "info_sha256": "bdc51fd9636e361db095c84de4e2650b3dd9606812c92e7a01f3b77c5c1a84f7",
+    "items": 3686,
+    "unique_sids": 3670,
+    "shared_sids": 15,
+    "items_on_shared_sids": 31,
+    "distinct_a": 48,
+    "distinct_b": 256,
+    "distinct_c": 256,
+    "triples_written": 3670
+  },
+  "digests": {
+    "artifact": "sha256:e4f786b88bb3db7c6fab20fd63b152e5504797f503fd651a13bf4d8a37582b4b",
+    "tokenizer": "sha256:38d17bb1981acff00f1e09b1c600763988ae261773bf223abd6ec230298db344",
+    "prompts": "sha256:c9716616841ce56ff4b41f6857c11146c4e3f1960d1b576ec8965bbc7384ba3d",
+    "weights": "sha256:57531f3d80db89634368829980fbf077938e55a2c5c3f028d943e31e0bf86b55"
+  }
+}

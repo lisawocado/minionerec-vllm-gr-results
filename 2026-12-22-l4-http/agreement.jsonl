@@ -1,0 +1,4 @@
+{"label": "Office_Products, first 512 rows, batch size 1: HTTP vs local", "rows": 512, "all_50_same_order": 512, "all_50_same_set": 512, "top10_same_order": 512, "top10_same_set": 512, "top1_same": 512}
+{"label": "Office_Products: HTTP vs local (2026-12-22-l4-unconstrained gr_table)", "rows": 4866, "all_50_same_order": 2, "all_50_same_set": 1114, "top10_same_order": 1651, "top10_same_set": 3816, "top1_same": 4795}
+{"label": "Industrial_and_Scientific: HTTP vs local (2026-12-22-l4-unconstrained gr_table)", "rows": 4533, "all_50_same_order": 0, "all_50_same_set": 1218, "top10_same_order": 1759, "top10_same_set": 3673, "top1_same": 4453}
+{"label": "Office_Products, first 512 rows, batch size 8: HTTP vs local with shared salts", "rows": 512, "all_50_same_order": 512, "all_50_same_set": 512, "top10_same_order": 512, "top10_same_set": 512, "top1_same": 512}
