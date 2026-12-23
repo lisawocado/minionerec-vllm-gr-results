@@ -10,8 +10,11 @@ MiniOneRec recipe, and how fast it is. 200 test rows of each category, picked at
   browser ran on the same machine. Packages are in `environment/pip_freeze.txt`: vLLM 0.36.0rc0,
   torch 2.14.0+cu130, Transformers 5.27.1.
 - Code: vllm-project/vllm-gr#1278 at `3c7939d8` with the demo added. `run_meta.json` names the local build
-  commit, `6d12d5d9`. After the run only the demo's README, two messages, the short product names on the page
-  and one test changed.
+  commit, `6d12d5d9`.
+- Changes since the run, in vllm-project/vllm-gr#1286: `45f2c999` differs from the code that ran only in the demo's
+  README, two messages, the short product names on the page and one test. `7fa5db6f` then reorganized the server and
+  the page. With it, the 800 saved answers of this run give the same lists, and the 800 requests are the same byte
+  for byte (checked on a CPU). The commit after it only changes the page. Neither was run on a GPU again.
 - Servers: `scripts/step_store.sh` starts two, with and without the Constraint Table, each with 40% of the GPU's
   memory and no prefix cache. `server.yaml` shows the settings before `--no-enable-prefix-caching`.
 - One row per request. Beam settings are the recipe's: beam width 50, 3 tokens.
