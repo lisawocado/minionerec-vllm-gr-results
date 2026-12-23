@@ -1,0 +1,54 @@
+{
+ "category": "Industrial_and_Scientific",
+ "catalog_sids": 3670,
+ "ok": true,
+ "checks": {
+  "mixed_lists_in_one_batch": {
+   "rows_with_a_list_as_in_the_full_run": 32,
+   "rows_without_as_in_the_plain_run": 32,
+   "rows_where_the_two_runs_differ": 63,
+   "ok": true
+  },
+  "generate_one_row": {
+   "beams": 50,
+   "seen_sids_returned": 0,
+   "same_top10_as_in_the_full_run": false,
+   "beams_shared_with_the_full_run": 49,
+   "ok": true
+  },
+  "longest_list": {
+   "entries": 4096,
+   "ok": true
+  },
+  "unaligned": {
+   "ok": true,
+   "code": "INVALID_ARGUMENT",
+   "details": "excluded_sids_i32_le of prompt 1 has 16 bytes; each SID needs 12 (three int32 tokens)",
+   "next_batch_unchanged": true
+  },
+  "negative_token": {
+   "ok": true,
+   "code": "INVALID_ARGUMENT",
+   "details": "excluded_sids[1][0] has a token outside [0, 2147483648)",
+   "next_batch_unchanged": true
+  },
+  "outside_vocabulary": {
+   "ok": true,
+   "code": "INVALID_ARGUMENT",
+   "details": "excluded_sids[1][0] has token 2000000, outside the model vocabulary [0, 152225)",
+   "next_batch_unchanged": true
+  },
+  "too_many": {
+   "ok": true,
+   "code": "INVALID_ARGUMENT",
+   "details": "excluded_sids[1] has 4097 entries; at most 4,096 entries per prompt are allowed",
+   "next_batch_unchanged": true
+  },
+  "emptied_prompt": {
+   "ok": true,
+   "code": "INVALID_ARGUMENT",
+   "details": "excluded_sids removed every candidate of prompt 1 at SID step 2",
+   "next_batch_unchanged": true
+  }
+ }
+}

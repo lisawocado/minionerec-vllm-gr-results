@@ -1,0 +1,607 @@
+diff --git a/benchmarks/minionerec/grpc_engine.py b/benchmarks/minionerec/grpc_engine.py
+index c112b0409edc14fdc12b55c178f3157456e079a7..6b78e3b987a57e8ebcb3a9406d620a376dd75f52 100644
+--- a/benchmarks/minionerec/grpc_engine.py
++++ b/benchmarks/minionerec/grpc_engine.py
+@@ -9,6 +9,7 @@ from types import SimpleNamespace
+ from typing import Any
+ 
+ import grpc
++import numpy as np
+ 
+ from vllm_gr.entrypoints.grpc.generated import vllm_engine_pb2 as pb
+ from vllm_gr.entrypoints.grpc.generated.vllm_engine_pb2_grpc import VllmEngineStub
+@@ -30,7 +31,11 @@ class GRPCEngine:
+         raise NotImplementedError(f"the gRPC service has no {method}")
+ 
+     def beam_search(
+-        self, prompts: Sequence[Any], params: BeamSearchParams, output_mode: str
++        self,
++        prompts: Sequence[Any],
++        params: BeamSearchParams,
++        output_mode: str,
++        excluded_sids: Sequence[Sequence[Sequence[int]]] | None = None,
+     ) -> list[SimpleNamespace]:
+         """One ``GenerateBatch`` for the batch. The request has no field for ``cache_salt``."""
+         width = params.beam_width
+@@ -46,8 +51,9 @@ class GRPCEngine:
+                 tokenized=pb.TokenizedInput(input_ids=prompt["prompt_token_ids"]),
+                 sampling_params=sampling,
+                 beam_search=options,
++                excluded_sids_i32_le=np.asarray(sids, dtype="<i4").tobytes(),
+             )
+-            for prompt in prompts
++            for prompt, sids in zip(prompts, excluded_sids or [()] * len(prompts), strict=True)
+         ]
+         response = self.stub.GenerateBatch(pb.BatchGenerateRequest(requests=requests), timeout=600)
+         outputs = []
+diff --git a/benchmarks/minionerec/run.py b/benchmarks/minionerec/run.py
+index 70cf92bf73b4a075321ef230a46f5f55a1452338..6dfcc88764fe54c1df944e315c35c9581f1e4456 100644
+--- a/benchmarks/minionerec/run.py
++++ b/benchmarks/minionerec/run.py
+@@ -213,10 +213,9 @@ def main(argv: Sequence[str] | None = None) -> int:
+     args = p.parse_args(argv)
+     if args.limit is not None and args.limit < 1:
+         p.error("--limit must be at least 1")
+-    if args.exclude_seen and (
+-        args.url or args.write_server_config or args.constraint_mode != "table"
+-    ):
+-        p.error("--exclude-seen needs a local engine and the Constraint Table")
++    over_http = args.url and not args.url.startswith("grpc://")
++    if args.exclude_seen and (over_http or args.constraint_mode != "table"):
++        p.error("--exclude-seen needs a local engine or grpc://, and the Constraint Table")
+     args.out_dir.mkdir(parents=True, exist_ok=True)  # fail before any GPU time
+     started = utc_now()
+ 
+diff --git a/docs/configuration/constraint_tables.md b/docs/configuration/constraint_tables.md
+index 1ef91fc318aa8d36297cb639383f732b7ea86f30..10b65f70609612d337d6233b89216d1e6cd4e7a9 100644
+--- a/docs/configuration/constraint_tables.md
++++ b/docs/configuration/constraint_tables.md
+@@ -169,8 +169,9 @@ outputs = llm.beam_search(
+ means none for any prompt. An int32 `[n, 3]` NumPy array skips the list
+ conversion. For HTTP completions, add the field to
+ `vllm_xargs` with the exact key `excluded_sids` and one list per prompt, also
+-for a single prompt. Chat requests refuse the field, with or without Beam,
+-and the gRPC API does not carry it.
++for a single prompt. Chat requests refuse the field, with or without Beam.
++Over gRPC, each input carries its list as
++[packed int32 bytes](../serving/grpc.md#exclude-sids-per-prompt).
+ 
+ ```json
+ {
+@@ -215,8 +216,8 @@ entries) or a token outside the model vocabulary, named by prompt and entry
+ (`excluded_sids[1][0] has token 9, outside the model vocabulary [0, 6)`); and a
+ platform or setting without support, which includes a deployment that cannot
+ enforce lists. A prompt left with no allowed SID fails the whole request with a
+-400 that names the prompt. Offline
+-`beam_search` raises the same messages. If `gr.enable_sid_exclusions` is on but
++400 that names the prompt. Offline `beam_search` raises the same messages, and
++gRPC returns them as `INVALID_ARGUMENT`. If `gr.enable_sid_exclusions` is on but
+ the deployment refuses every list, for example because the vocabulary is too
+ large, startup logs a warning that names the reason.
+ 
+diff --git a/docs/design/module/constraint_tables.md b/docs/design/module/constraint_tables.md
+index 95a8d9c5be41afd356dfb9467eb9cdeae73f1747..03f21ec6f8c7b186fd0b0c00dc4729290b44ce37 100644
+--- a/docs/design/module/constraint_tables.md
++++ b/docs/design/module/constraint_tables.md
+@@ -165,9 +165,10 @@ A prompt whose own list removes every step-2 candidate ends with no beam. The
+ runner reads that from the result payload the host already receives, on the
+ fixed-width and dynamic-width paths alike, and fails the request with
+ `excluded_sids_emptied_prompt`, naming the first such prompt. The frontend
+-answers it with a 400, and the engine keeps serving. A session that reaches
+-its last stage without applying its list fails with `excluded_sids_not_applied`
+-rather than return results that were never checked.
++answers it with a 400, or `INVALID_ARGUMENT` over gRPC, and the engine keeps
++serving. A session that reaches its last stage without applying its list fails
++with `excluded_sids_not_applied` rather than return results that were never
++checked.
+ 
+ ## Reload and retention
+ 
+diff --git a/docs/serving/completions.md b/docs/serving/completions.md
+index 936e9bfa31768fa98cb44250399078b9f7b0d1b6..31a605b433de3d9351ce01cf76dbff2f67c28c5e 100644
+--- a/docs/serving/completions.md
++++ b/docs/serving/completions.md
+@@ -49,8 +49,7 @@ width and returned candidates.
+ To keep SIDs out of the results, add `excluded_sids` to `vllm_xargs` with one
+ list per prompt, also for a single prompt. Each SID is three global token IDs.
+ The server needs CUDA, a constraint table and `gr.enable_sid_exclusions: true`;
+-otherwise the request is refused with a 400. gRPC requests cannot carry the
+-field.
++otherwise the request is refused with a 400.
+ 
+ ```bash
+ curl --fail-with-body http://127.0.0.1:8000/v1/completions \
+@@ -165,8 +164,7 @@ choices by HTTP `n`:
+ it is the Beam search width, and even `result_width` is only an upper bound.
+ When counts can vary and input attribution is required, send one prompt per
+ HTTP request and retain its application ID, or use the
+-[gRPC request identities and results](grpc.md), which do not carry
+-`excluded_sids`.
++[gRPC request identities and results](grpc.md).
+ 
+ ## Model prompt templates
+ 
+diff --git a/docs/serving/grpc.md b/docs/serving/grpc.md
+index 3db429930b0f209220f8ce764228b8e17ea9547f..f97dc3d48bd45e42c94b8a8c8d25457c1100ab76 100644
+--- a/docs/serving/grpc.md
++++ b/docs/serving/grpc.md
+@@ -2,9 +2,7 @@
+ 
+ The experimental GR gRPC service accepts token IDs and returns ranked Beam
+ candidates grouped by input. To send text, use
+-[`POST /v1/completions`](completions.md). The gRPC API does not carry
+-[`excluded_sids`](../configuration/constraint_tables.md#excluding-sids-per-prompt);
+-send them over HTTP completions or offline `beam_search`.
++[`POST /v1/completions`](completions.md).
+ 
+ <a id="usage-and-tests"></a>
+ 
+@@ -32,7 +30,7 @@ for catalog verification. The wire formats are defined below.
+ | RPC | Use |
+ | --- | --- |
+ | `Generate` | Submit one tokenized request. |
+-| `GenerateBatch` | Submit multiple inputs with shared Beam and output options. Each input can select its own `trie_id`. |
++| `GenerateBatch` | Submit multiple inputs with shared Beam and output options. Each input can select its own `trie_id` and send its own `excluded_sids_i32_le`. |
+ | `Abort` | Cancel an in-flight request. Aborting a member cancels its entire Beam batch. |
+ | `HealthCheck`, `GetModelInfo`, `GetServerInfo` | Inspect the running service. |
+ 
+@@ -59,6 +57,28 @@ only ID 0. See [constraint tables](../configuration/constraint_tables.md).
+ The [service schema](../../vllm_gr/entrypoints/grpc/proto/vllm_engine.proto)
+ defines field types and optional metadata.
+ 
++## Exclude SIDs per prompt
++
++To keep SIDs out of one input's results, set `excluded_sids_i32_le` on its
++`GenerateRequest`: three int32 token IDs per SID, as contiguous little-endian
++bytes with no count or shape prefix. The SIDs need no order and can repeat.
++
++```python
++import numpy as np
++
++sids = [(152015, 166427, 173656), (152015, 166427, 168070)]
++request.excluded_sids_i32_le = np.asarray(sids, dtype="<i4").tobytes()
++```
++
++An absent or empty field means no exclusions for that input. The server needs
++CUDA, a constraint table and `gr.enable_sid_exclusions: true`, and applies the
++[same rules as HTTP and offline requests](../configuration/constraint_tables.md#excluding-sids-per-prompt).
++A refused list returns `INVALID_ARGUMENT` with the same message, and so does a
++list that leaves its input without any SID. Either one fails the whole batch.
++
++A server built before this field existed ignores it and can return the listed
++SIDs. Upgrade every server before clients send lists.
++
+ ## Binary Beam results
+ 
+ Decode each batch item using the fields the server returned.
+diff --git a/tests/benchmarks/minionerec/test_grpc_engine.py b/tests/benchmarks/minionerec/test_grpc_engine.py
+index 189218ed6e5ce1d152634eb1a669556b990d6471..9873ef17e5468c110fd79bed320d85761741e2a1 100644
+--- a/tests/benchmarks/minionerec/test_grpc_engine.py
++++ b/tests/benchmarks/minionerec/test_grpc_engine.py
+@@ -18,8 +18,14 @@ grpc = pytest.importorskip("grpc", minversion="1.84.0", reason="install vllm-gr[
+ pytest.importorskip("google.protobuf", minversion="7.35.1", reason="install vllm-gr[grpc]")
+ pytest.importorskip("smg_grpc_servicer", reason="install vllm-gr[grpc]")
+ 
+-from benchmarks.minionerec import run
+-from tests.benchmarks.minionerec.test_run import install_fakes, make_work
++from benchmarks.minionerec import run, upstream
++from tests.benchmarks.minionerec.test_run import (
++    OTHER,
++    TARGET,
++    install_fakes,
++    make_work,
++    write_histories,
++)
+ from tests.helpers.gr_config import publish_test_limits
+ from vllm_gr.entrypoints.grpc.generated import vllm_engine_pb2_grpc as rpc
+ from vllm_gr.entrypoints.grpc.serving import BeamVllmEngineServicer
+@@ -126,6 +132,35 @@ def test_grpc_run_writes_the_local_run_records_and_scores(
+         assert request.output_options.num_return_sequences == 50
+ 
+ 
++def test_grpc_run_sends_each_row_its_own_history(
++    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, core: FakeCore
++) -> None:
++    install_fakes(monkeypatch)
++    monkeypatch.setattr(upstream, "check_checkout", lambda path: None)
++    work = make_work(tmp_path, 3)
++    digests = dict.fromkeys(("artifact", "tokenizer"), "sha256:" + "0" * 64)
++    prepared = {"category": "Office_Products", "digests": digests}
++    (work / "prepare.json").write_text(json.dumps(prepared))
++    catalog = [["<a_1>", "<b_2>", "<c_3>"], ["<a_9>", "<b_9>", "<c_9>"]]
++    (work / "catalog" / "catalog.json").write_text(json.dumps(catalog))
++    write_histories(tmp_path, [[OTHER, TARGET], [], [OTHER]])
++    argv = ["--work", str(work), "--batch-size", "2", "--exclude-seen", str(tmp_path)]
++    assert run.main([*argv, "--out-dir", str(tmp_path), "--write-server-config"]) == 0
++    settings = yaml.safe_load((tmp_path / "server.yaml").read_text())
++    assert settings["gr"]["enable_sid_exclusions"] is True
++    core.vllm_config = SimpleNamespace(
++        additional_config={"vllm_gr": {"gr": settings["gr"]}},
++        device_config=SimpleNamespace(device="cuda"),
++        model_config=core.model_config,
++    )
++    publish_test_limits(core.vllm_config, "cuda")
++    assert run.main([*argv, "--out-dir", str(tmp_path / "out"), "--url", core.url]) == 0
++    sent = [[i.excluded_sids for i in request.items] for request in core.requests]
++    target, other = [10, 11, 12], [13, 14, 15]
++    lists = [[None if sids is None else sids.tolist() for sids in batch] for batch in sent]
++    assert lists == [[[target, other], None], [[target, other], None], [[other]]]  # warm-up first
++
++
+ def test_grpc_run_stops_on_a_refused_request_or_missing_beams(
+     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, core: FakeCore
+ ) -> None:
+diff --git a/tests/benchmarks/minionerec/test_run.py b/tests/benchmarks/minionerec/test_run.py
+index 707c3202f8812a0979374e369b7ddeff98f8f2aa..4a6e71c29c482e3e8bffa67f55346ccbe8b611a9 100644
+--- a/tests/benchmarks/minionerec/test_run.py
++++ b/tests/benchmarks/minionerec/test_run.py
+@@ -256,16 +256,17 @@ def test_main_exclude_seen_sends_each_row_its_own_history(
+     assert "enable_sid_exclusions" not in plain.kwargs["gr"]
+ 
+ 
+-@pytest.mark.parametrize(
+-    "other", [["--constraint-mode", "none"], ["--url", "grpc://h:1"], ["--write-server-config"]]
+-)  # type: ignore[misc]
+-def test_exclude_seen_needs_the_table_on_a_local_engine(
++@pytest.mark.parametrize("other", [["--constraint-mode", "none"], ["--url", "http://h:1"]])  # type: ignore[misc]
++def test_exclude_seen_needs_the_table_and_not_http(
+     tmp_path: Path, capsys: pytest.CaptureFixture[str], other: list[str]
+ ) -> None:
+     flags = ["--work", str(tmp_path), "--out-dir", str(tmp_path / "out"), *other]
+     with pytest.raises(SystemExit):
+         run.main([*flags, "--exclude-seen", str(tmp_path)])
+-    assert "--exclude-seen needs a local engine and the Constraint Table" in capsys.readouterr().err
++    assert (
++        "--exclude-seen needs a local engine or grpc://, and the Constraint Table"
++        in capsys.readouterr().err
++    )
+ 
+ 
+ def test_row_record_ranks_beams_by_score_keeping_engine_order_on_ties() -> None:
+diff --git a/tests/entrypoints/grpc/test_grpc_entry.py b/tests/entrypoints/grpc/test_grpc_entry.py
+index 84611c9191ba53e01fb2daed7762fbf7c98e8aa2..16c7b2b124a6443c42a37fe163954e76177d2d04 100644
+--- a/tests/entrypoints/grpc/test_grpc_entry.py
++++ b/tests/entrypoints/grpc/test_grpc_entry.py
+@@ -33,6 +33,7 @@ from vllm_gr.entrypoints.grpc.serving import BeamVllmEngineServicer
+ from vllm_gr.v1.beam.batch_contracts import (
+     ADMISSION_REJECTED_CODE,
+     BEAM_BATCH_PROTOCOL_VERSION,
++    EMPTIED_PROMPT_CODE,
+     PREFILL_BUDGET_EXCEEDED_CODE,
+     BeamBatchFailure,
+     BeamBatchOutput,
+@@ -69,6 +70,28 @@ def _trie_config(device: str) -> SimpleNamespace:
+     return config
+ 
+ 
++def _exclusion_config(*, enabled: bool = True) -> SimpleNamespace:
++    """A CUDA table deployment, with the limits its EngineCore publishes."""
++    from tests.entrypoints.beam_search.test_beam_search_input_processor import (
++        _canonical_gr_config,
++    )
++
++    gr = _canonical_gr_config(backend="cuda")
++    gr["gr"]["enable_sid_exclusions"] = enabled
++    config = SimpleNamespace(
++        additional_config={"vllm_gr": gr},
++        device_config=SimpleNamespace(device="cuda"),
++        model_config=SimpleNamespace(get_vocab_size=lambda: 128),
++    )
++    publish_test_limits(config, "cuda")
++    return config
++
++
++def _pack_sids(*sids: tuple[int, int, int]) -> bytes:
++    packed: bytes = np.asarray(sids, dtype="<i4").tobytes()
++    return packed
++
++
+ def engine() -> SimpleNamespace:
+     vllm_config = SimpleNamespace()
+     publish_test_limits(vllm_config, "cuda")
+@@ -736,6 +759,76 @@ def test_trie_selection_over_grpc(binary: bool, method: str, device: str) -> Non
+     asyncio.run(run())
+ 
+ 
++@pytest.mark.l2  # type: ignore[misc]
++@pytest.mark.parametrize("method", ["Generate", "GenerateBatch"])  # type: ignore[misc]
++def test_excluded_sids_reach_the_session_per_input(method: str) -> None:
++    async def run() -> None:
++        async with connection() as (stub, backend, submitted, servicer):
++            backend.vllm_config = _exclusion_config()
++            requests = [message(i) for i in range(4 if method == "GenerateBatch" else 1)]
++            # Unsorted and repeated, as a client may send its history.
++            requests[0].excluded_sids_i32_le = _pack_sids((4, 5, 6), (1, 2, 127), (4, 5, 6))
++            if method == "Generate":
++                assert [reply async for reply in stub.Generate(requests[0], timeout=5)]
++            else:
++                requests[1].excluded_sids_i32_le = b""
++                requests[3].excluded_sids_i32_le = _pack_sids((7, 8, 9))
++                await stub.GenerateBatch(pb.BatchGenerateRequest(requests=requests), timeout=5)
++            lists = [item.excluded_sids for item in submitted[0].items]
++            assert lists[0].dtype == np.int32 and lists[0].flags.c_contiguous
++            assert [None if sids is None else sids.tolist() for sids in lists] == [
++                [[1, 2, 127], [4, 5, 6]],
++                None,
++                None,
++                [[7, 8, 9]],
++            ][: len(requests)]
++            assert not servicer._beam_tasks
++
++    asyncio.run(run())
++
++
++@pytest.mark.l2  # type: ignore[misc]
++@pytest.mark.parametrize(  # type: ignore[misc]
++    ("enabled", "raw", "error"),
++    [
++        (True, b"\0" * 16, "excluded_sids_i32_le of prompt 1 has 16 bytes; each SID needs 12"),
++        (
++            True,
++            _pack_sids((4, 5, 6), (1, -2, 3)),
++            "excluded_sids[1][1] has a token outside [0, 2147483648)",
++        ),
++        (
++            True,
++            _pack_sids((4, 5, 6), (1, 128, 3)),
++            "excluded_sids[1][1] has token 128, outside the model vocabulary [0, 128)",
++        ),
++        (True, _pack_sids((4, 5, 6)) * 4097, "excluded_sids[1] has 4097 entries; at most 4,096"),
++        (False, _pack_sids((4, 5, 6)), "not enabled (gr.enable_sid_exclusions)"),
++    ],
++    ids=["unaligned", "negative", "vocabulary", "too-many", "disabled"],
++)
++def test_refused_excluded_sids_submit_nothing_and_service_recovers(
++    enabled: bool, raw: bytes, error: str
++) -> None:
++    async def run() -> None:
++        async with connection() as (stub, backend, submitted, servicer):
++            backend.vllm_config = _exclusion_config(enabled=enabled)
++            batch = pb.BatchGenerateRequest(requests=[message(0), message(1)])
++            batch.requests[1].excluded_sids_i32_le = raw
++            with pytest.raises(grpc.aio.AioRpcError) as caught:
++                await stub.GenerateBatch(batch, timeout=5)
++            assert caught.value.code() == grpc.StatusCode.INVALID_ARGUMENT
++            assert error in caught.value.details()
++            assert not submitted and not servicer._beam_tasks
++
++            # An empty list excludes nothing, so it needs no support.
++            batch.requests[1].excluded_sids_i32_le = b""
++            await stub.GenerateBatch(batch, timeout=5)
++            assert [item.excluded_sids for item in submitted[0].items] == [None, None]
++
++    asyncio.run(run())
++
++
+ @pytest.mark.parametrize("trie_count", [1, 2])  # type: ignore[misc]
+ @pytest.mark.parametrize("method", ["Generate", "GenerateBatch"])  # type: ignore[misc]
+ @pytest.mark.parametrize("device", ["cuda", "npu"])  # type: ignore[misc]
+@@ -1052,7 +1145,13 @@ def test_single_generate_keeps_original_response_shape() -> None:
+ @pytest.mark.parametrize("width", [2, 5])  # type: ignore[misc]
+ @pytest.mark.parametrize(  # type: ignore[misc]
+     "code",
+-    [ADMISSION_REJECTED_CODE, PREFILL_BUDGET_EXCEEDED_CODE, "engine_paused", "model_failure"],
++    [
++        ADMISSION_REJECTED_CODE,
++        PREFILL_BUDGET_EXCEEDED_CODE,
++        EMPTIED_PROMPT_CODE,
++        "engine_paused",
++        "model_failure",
++    ],
+ )
+ def test_terminal_failure_status_and_subsequent_valid_request(width: int, code: str) -> None:
+     async def run() -> None:
+@@ -1076,6 +1175,7 @@ def test_terminal_failure_status_and_subsequent_valid_request(width: int, code:
+             expected = {
+                 ADMISSION_REJECTED_CODE: grpc.StatusCode.INVALID_ARGUMENT,
+                 PREFILL_BUDGET_EXCEEDED_CODE: grpc.StatusCode.INVALID_ARGUMENT,
++                EMPTIED_PROMPT_CODE: grpc.StatusCode.INVALID_ARGUMENT,
+                 "engine_paused": grpc.StatusCode.UNAVAILABLE,
+                 "model_failure": grpc.StatusCode.INTERNAL,
+             }[code]
+diff --git a/vllm_gr/entrypoints/grpc/generated/vllm_engine_pb2.py b/vllm_gr/entrypoints/grpc/generated/vllm_engine_pb2.py
+index fe6b7a0cf5c3d3e4f0341be7f3c63c956660da5b..cbc8385f3a9df5b7abc77418e31491046711340c 100644
+--- a/vllm_gr/entrypoints/grpc/generated/vllm_engine_pb2.py
++++ b/vllm_gr/entrypoints/grpc/generated/vllm_engine_pb2.py
+@@ -31,7 +31,7 @@ from . import common_pb2 as common__pb2
+ 
+ _pool = _descriptor_pool.DescriptorPool()
+ _pool.AddSerializedFile(common__pb2.DESCRIPTOR.serialized_pb)
+-DESCRIPTOR = _pool.AddSerializedFile(b'\n\x11vllm_engine.proto\x12\x10vllm.grpc.engine\x1a\x0c\x63ommon.proto\"\xfa\x06\n\x0eSamplingParams\x12\x18\n\x0btemperature\x18\x01 \x01(\x02H\x01\x88\x01\x01\x12\r\n\x05top_p\x18\x02 \x01(\x02\x12\r\n\x05top_k\x18\x03 \x01(\r\x12\r\n\x05min_p\x18\x04 \x01(\x02\x12\x19\n\x11\x66requency_penalty\x18\x05 \x01(\x02\x12\x18\n\x10presence_penalty\x18\x06 \x01(\x02\x12\x1a\n\x12repetition_penalty\x18\x07 \x01(\x02\x12\x17\n\nmax_tokens\x18\x08 \x01(\rH\x02\x88\x01\x01\x12\x12\n\nmin_tokens\x18\t \x01(\r\x12\x0c\n\x04stop\x18\n \x03(\t\x12\x16\n\x0estop_token_ids\x18\x0b \x03(\r\x12\x1b\n\x13skip_special_tokens\x18\x0c \x01(\x08\x12%\n\x1dspaces_between_special_tokens\x18\r \x01(\x08\x12\x12\n\nignore_eos\x18\x0e \x01(\x08\x12\t\n\x01n\x18\x0f \x01(\r\x12\x15\n\x08logprobs\x18\x16 \x01(\x05H\x03\x88\x01\x01\x12\x1c\n\x0fprompt_logprobs\x18\x17 \x01(\x05H\x04\x88\x01\x01\x12\x11\n\x04seed\x18\x18 \x01(\x05H\x05\x88\x01\x01\x12\"\n\x1ainclude_stop_str_in_output\x18\x19 \x01(\x08\x12\x43\n\nlogit_bias\x18\x1a \x03(\x0b\x32/.vllm.grpc.engine.SamplingParams.LogitBiasEntry\x12#\n\x16truncate_prompt_tokens\x18\x1b \x01(\x05H\x06\x88\x01\x01\x12\x15\n\x0bjson_schema\x18\x10 \x01(\tH\x00\x12\x0f\n\x05regex\x18\x11 \x01(\tH\x00\x12\x11\n\x07grammar\x18\x12 \x01(\tH\x00\x12\x18\n\x0estructural_tag\x18\x13 \x01(\tH\x00\x12\x15\n\x0bjson_object\x18\x14 \x01(\x08H\x00\x12\x34\n\x06\x63hoice\x18\x15 \x01(\x0b\x32\".vllm.grpc.engine.ChoiceConstraintH\x00\x1a\x30\n\x0eLogitBiasEntry\x12\x0b\n\x03key\x18\x01 \x01(\x05\x12\r\n\x05value\x18\x02 \x01(\x02:\x02\x38\x01\x42\x0c\n\nconstraintB\x0e\n\x0c_temperatureB\r\n\x0b_max_tokensB\x0b\n\t_logprobsB\x12\n\x10_prompt_logprobsB\x07\n\x05_seedB\x19\n\x17_truncate_prompt_tokens\"#\n\x10\x43hoiceConstraint\x12\x0f\n\x07\x63hoices\x18\x01 \x03(\t\"n\n\x0eTokenizedInput\x12\x15\n\roriginal_text\x18\x01 \x01(\t\x12\x11\n\tinput_ids\x18\x02 \x03(\r\x12\x1d\n\x10input_ids_i64_le\x18\x03 \x01(\x0cH\x00\x88\x01\x01\x42\x13\n\x11_input_ids_i64_le\"8\n\nTensorData\x12\x0c\n\x04\x64\x61ta\x18\x01 \x01(\x0c\x12\r\n\x05shape\x18\x02 \x03(\r\x12\r\n\x05\x64type\x18\x03 \x01(\t\"2\n\x10PlaceholderRange\x12\x0e\n\x06offset\x18\x01 \x01(\r\x12\x0e\n\x06length\x18\x02 \x01(\r\"\xa5\x04\n\x10MultimodalInputs\x12\x32\n\x0cpixel_values\x18\x02 \x01(\x0b\x32\x1c.vllm.grpc.engine.TensorData\x12\\\n\x16model_specific_tensors\x18\x03 \x03(\x0b\x32<.vllm.grpc.engine.MultimodalInputs.ModelSpecificTensorsEntry\x12\x18\n\x0bim_token_id\x18\x04 \x01(\rH\x00\x88\x01\x01\x12;\n\x0fmm_placeholders\x18\x05 \x03(\x0b\x32\".vllm.grpc.engine.PlaceholderRange\x12\x11\n\tmm_hashes\x18\x06 \x03(\t\x12\x14\n\x0c\x62\x61tched_keys\x18\x07 \x03(\t\x12\x43\n\tflat_keys\x18\x08 \x03(\x0b\x32\x30.vllm.grpc.engine.MultimodalInputs.FlatKeysEntry\x12\x18\n\x10keep_on_cpu_keys\x18\t \x03(\t\x1aY\n\x19ModelSpecificTensorsEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12+\n\x05value\x18\x02 \x01(\x0b\x32\x1c.vllm.grpc.engine.TensorData:\x02\x38\x01\x1a/\n\rFlatKeysEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12\r\n\x05value\x18\x02 \x01(\t:\x02\x38\x01\x42\x0e\n\x0c_im_token_idJ\x04\x08\x01\x10\x02\"\x93\x03\n\x0fGenerateRequest\x12\x38\n\x0b\x62\x65\x61m_search\x18\x08 \x01(\x0b\x32#.vllm.grpc.engine.BeamSearchOptions\x12\x14\n\x07trie_id\x18\t \x01(\rH\x01\x88\x01\x01\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\x35\n\ttokenized\x18\x02 \x01(\x0b\x32 .vllm.grpc.engine.TokenizedInputH\x00\x12\x0e\n\x04text\x18\x03 \x01(\tH\x00\x12\x39\n\x0fsampling_params\x18\x04 \x01(\x0b\x32 .vllm.grpc.engine.SamplingParams\x12\x0e\n\x06stream\x18\x05 \x01(\x08\x12>\n\x12kv_transfer_params\x18\x06 \x01(\x0b\x32\".vllm.grpc.engine.KvTransferParams\x12\x35\n\tmm_inputs\x18\x07 \x01(\x0b\x32\".vllm.grpc.engine.MultimodalInputsB\x07\n\x05inputB\n\n\x08_trie_id\"<\n\x10KvTransferParams\x12\x13\n\x0bremote_host\x18\x01 \x01(\t\x12\x13\n\x0bremote_port\x18\x02 \x01(\r\"p\n\x0eOutputLogProbs\x12\x16\n\x0etoken_logprobs\x18\x01 \x03(\x02\x12\x11\n\ttoken_ids\x18\x02 \x03(\r\x12\x33\n\x0ctop_logprobs\x18\x03 \x03(\x0b\x32\x1d.vllm.grpc.engine.TopLogProbs\"\x94\x01\n\rInputLogProbs\x12;\n\x0etoken_logprobs\x18\x01 \x03(\x0b\x32#.vllm.grpc.engine.InputTokenLogProb\x12\x11\n\ttoken_ids\x18\x02 \x03(\r\x12\x33\n\x0ctop_logprobs\x18\x03 \x03(\x0b\x32\x1d.vllm.grpc.engine.TopLogProbs\"1\n\x11InputTokenLogProb\x12\x12\n\x05value\x18\x01 \x01(\x02H\x00\x88\x01\x01\x42\x08\n\x06_value\"0\n\x0bTopLogProbs\x12\x0e\n\x06values\x18\x01 \x03(\x02\x12\x11\n\ttoken_ids\x18\x02 \x03(\r\"\x8e\x01\n\x10GenerateResponse\x12\x36\n\x05\x63hunk\x18\x01 \x01(\x0b\x32%.vllm.grpc.engine.GenerateStreamChunkH\x00\x12\x36\n\x08\x63omplete\x18\x02 \x01(\x0b\x32\".vllm.grpc.engine.GenerateCompleteH\x00\x42\n\n\x08response\"\xf4\x01\n\x13GenerateStreamChunk\x12\x11\n\ttoken_ids\x18\x01 \x03(\r\x12\x15\n\rprompt_tokens\x18\x02 \x01(\r\x12\x19\n\x11\x63ompletion_tokens\x18\x03 \x01(\r\x12\x15\n\rcached_tokens\x18\x04 \x01(\r\x12\x39\n\x0foutput_logprobs\x18\x05 \x01(\x0b\x32 .vllm.grpc.engine.OutputLogProbs\x12\x37\n\x0einput_logprobs\x18\x06 \x01(\x0b\x32\x1f.vllm.grpc.engine.InputLogProbs\x12\r\n\x05index\x18\x07 \x01(\r\"\xe6\x03\n\x10GenerateComplete\x12\x1f\n\x12\x63umulative_logprob\x18\x0c \x01(\x01H\x01\x88\x01\x01\x12\x1b\n\x13parent_beam_indices\x18\r \x03(\r\x12\x12\n\noutput_ids\x18\x01 \x03(\r\x12\x15\n\rfinish_reason\x18\x02 \x01(\t\x12\x15\n\rprompt_tokens\x18\x03 \x01(\r\x12\x19\n\x11\x63ompletion_tokens\x18\x04 \x01(\r\x12\x15\n\rcached_tokens\x18\x05 \x01(\r\x12\x39\n\x0foutput_logprobs\x18\x06 \x01(\x0b\x32 .vllm.grpc.engine.OutputLogProbs\x12\x37\n\x0einput_logprobs\x18\x07 \x01(\x0b\x32\x1f.vllm.grpc.engine.InputLogProbs\x12\r\n\x05index\x18\x08 \x01(\r\x12>\n\x12kv_transfer_params\x18\t \x01(\x0b\x32\".vllm.grpc.engine.KvTransferParams\x12\x1a\n\x10matched_token_id\x18\n \x01(\rH\x00\x12\x1a\n\x10matched_stop_str\x18\x0b \x01(\tH\x00\x42\x0e\n\x0cmatched_stopB\x15\n\x13_cumulative_logprob\"W\n\x0c\x45mbedRequest\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\x33\n\ttokenized\x18\x02 \x01(\x0b\x32 .vllm.grpc.engine.TokenizedInput\"P\n\rEmbedResponse\x12\x11\n\tembedding\x18\x01 \x03(\x02\x12\x15\n\rprompt_tokens\x18\x02 \x01(\r\x12\x15\n\rembedding_dim\x18\x03 \x01(\r\"\x14\n\x12HealthCheckRequest\"7\n\x13HealthCheckResponse\x12\x0f\n\x07healthy\x18\x01 \x01(\x08\x12\x0f\n\x07message\x18\x02 \x01(\t\"#\n\x0c\x41\x62ortRequest\x12\x13\n\x0brequest_ids\x18\x01 \x03(\t\"\x0f\n\rAbortResponse\"\x15\n\x13GetModelInfoRequest\"\xc6\x02\n\x14GetModelInfoResponse\x12\x12\n\nmodel_path\x18\x01 \x01(\t\x12\x15\n\ris_generation\x18\x02 \x01(\x08\x12\x1a\n\x12max_context_length\x18\x03 \x01(\r\x12\x12\n\nvocab_size\x18\x04 \x01(\r\x12\x17\n\x0fsupports_vision\x18\x05 \x01(\x08\x12\x19\n\x11served_model_name\x18\x06 \x01(\t\x12\x16\n\x0etokenizer_path\x18\x07 \x01(\t\x12\x12\n\nmodel_type\x18\x08 \x01(\t\x12\x15\n\rarchitectures\x18\t \x03(\t\x12\x15\n\reos_token_ids\x18\n \x03(\x05\x12\x14\n\x0cpad_token_id\x18\x0b \x01(\x05\x12\x14\n\x0c\x62os_token_id\x18\x0c \x01(\x05\x12\x19\n\x11max_req_input_len\x18\r \x01(\x05\"\x16\n\x14GetServerInfoRequest\"\xb7\x01\n\x15GetServerInfoResponse\x12\x17\n\x0f\x61\x63tive_requests\x18\x01 \x01(\r\x12\x11\n\tis_paused\x18\x02 \x01(\x08\x12\x1e\n\x16last_receive_timestamp\x18\x03 \x01(\x01\x12\x16\n\x0euptime_seconds\x18\x04 \x01(\x01\x12\x13\n\x0bserver_type\x18\x05 \x01(\t\x12\x14\n\x0ckv_connector\x18\x06 \x01(\t\x12\x0f\n\x07kv_role\x18\x07 \x01(\t\"\xe5\x01\n\x11\x42\x65\x61mSearchOptions\x12\x12\n\nbeam_width\x18\x01 \x01(\r\x12\x19\n\x0cresult_width\x18\x02 \x01(\rH\x00\x88\x01\x01\x12\x1b\n\x13\x64ynamic_beam_widths\x18\x03 \x03(\r\x12\x1b\n\x0elength_penalty\x18\x04 \x01(\x01H\x01\x88\x01\x01\x12\x1e\n\x16\x63onstraint_resource_id\x18\x05 \x01(\t\x12#\n\x1binclude_parent_beam_indices\x18\x06 \x01(\x08\x42\x0f\n\r_result_widthB\x11\n\x0f_length_penalty\"y\n\x14\x42\x61tchGenerateRequest\x12\x10\n\x08\x62\x61tch_id\x18\x01 \x01(\t\x12\x33\n\x08requests\x18\x02 \x03(\x0b\x32!.vllm.grpc.engine.GenerateRequest\x12\x1a\n\x12\x62inary_beam_output\x18\x03 \x01(\x08\"\xcf\x01\n\x11\x42\x61tchGenerateItem\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\x35\n\tresponses\x18\x02 \x03(\x0b\x32\".vllm.grpc.engine.GenerateResponse\x12\x30\n\x05\x62\x65\x61ms\x18\x03 \x01(\x0b\x32!.vllm.grpc.engine.BeamBatchOutput\x12=\n\x0c\x62inary_beams\x18\x04 \x01(\x0b\x32\'.vllm.grpc.engine.BinaryBeamBatchOutput\"\xf7\x01\n\x15\x42inaryBeamBatchOutput\x12\r\n\x05\x63ount\x18\x01 \x01(\r\x12\r\n\x05steps\x18\x02 \x01(\r\x12\x19\n\x11output_ids_i32_le\x18\x03 \x01(\x0c\x12\'\n\x1a\x63umulative_logprobs_f32_le\x18\x04 \x01(\x0cH\x00\x88\x01\x01\x12\'\n\x1aparent_beam_indices_i32_le\x18\x05 \x01(\x0cH\x01\x88\x01\x01\x12\x15\n\rprompt_tokens\x18\x06 \x01(\rB\x1d\n\x1b_cumulative_logprobs_f32_leB\x1d\n\x1b_parent_beam_indices_i32_le\"\xf6\x01\n\x0f\x42\x65\x61mBatchOutput\x12\x12\n\noutput_ids\x18\x01 \x03(\r\x12\x16\n\x0eoutput_offsets\x18\x02 \x03(\r\x12\x1b\n\x13\x63umulative_logprobs\x18\x03 \x03(\x01\x12\x1e\n\x16has_cumulative_logprob\x18\x04 \x03(\x08\x12\x16\n\x0e\x66inish_reasons\x18\x05 \x03(\t\x12\x15\n\rprompt_tokens\x18\x06 \x01(\r\x12\x1b\n\x13parent_beam_indices\x18\x07 \x03(\r\x12\x16\n\x0eparent_offsets\x18\x08 \x03(\r\x12\x16\n\x0estop_token_ids\x18\t \x03(\x03\"]\n\x15\x42\x61tchGenerateResponse\x12\x10\n\x08\x62\x61tch_id\x18\x01 \x01(\t\x12\x32\n\x05items\x18\x02 \x03(\x0b\x32#.vllm.grpc.engine.BatchGenerateItem2\xb1\x06\n\nVllmEngine\x12`\n\rGenerateBatch\x12&.vllm.grpc.engine.BatchGenerateRequest\x1a\'.vllm.grpc.engine.BatchGenerateResponse\x12S\n\x08Generate\x12!.vllm.grpc.engine.GenerateRequest\x1a\".vllm.grpc.engine.GenerateResponse0\x01\x12H\n\x05\x45mbed\x12\x1e.vllm.grpc.engine.EmbedRequest\x1a\x1f.vllm.grpc.engine.EmbedResponse\x12Z\n\x0bHealthCheck\x12$.vllm.grpc.engine.HealthCheckRequest\x1a%.vllm.grpc.engine.HealthCheckResponse\x12H\n\x05\x41\x62ort\x12\x1e.vllm.grpc.engine.AbortRequest\x1a\x1f.vllm.grpc.engine.AbortResponse\x12]\n\x0cGetModelInfo\x12%.vllm.grpc.engine.GetModelInfoRequest\x1a&.vllm.grpc.engine.GetModelInfoResponse\x12`\n\rGetServerInfo\x12&.vllm.grpc.engine.GetServerInfoRequest\x1a\'.vllm.grpc.engine.GetServerInfoResponse\x12Z\n\x0cGetTokenizer\x12$.smg.grpc.common.GetTokenizerRequest\x1a\".smg.grpc.common.GetTokenizerChunk0\x01\x12_\n\x11SubscribeKvEvents\x12).smg.grpc.common.SubscribeKvEventsRequest\x1a\x1d.smg.grpc.common.KvEventBatch0\x01\x62\x06proto3')
++DESCRIPTOR = _pool.AddSerializedFile(b'\n\x11vllm_engine.proto\x12\x10vllm.grpc.engine\x1a\x0c\x63ommon.proto\"\xfa\x06\n\x0eSamplingParams\x12\x18\n\x0btemperature\x18\x01 \x01(\x02H\x01\x88\x01\x01\x12\r\n\x05top_p\x18\x02 \x01(\x02\x12\r\n\x05top_k\x18\x03 \x01(\r\x12\r\n\x05min_p\x18\x04 \x01(\x02\x12\x19\n\x11\x66requency_penalty\x18\x05 \x01(\x02\x12\x18\n\x10presence_penalty\x18\x06 \x01(\x02\x12\x1a\n\x12repetition_penalty\x18\x07 \x01(\x02\x12\x17\n\nmax_tokens\x18\x08 \x01(\rH\x02\x88\x01\x01\x12\x12\n\nmin_tokens\x18\t \x01(\r\x12\x0c\n\x04stop\x18\n \x03(\t\x12\x16\n\x0estop_token_ids\x18\x0b \x03(\r\x12\x1b\n\x13skip_special_tokens\x18\x0c \x01(\x08\x12%\n\x1dspaces_between_special_tokens\x18\r \x01(\x08\x12\x12\n\nignore_eos\x18\x0e \x01(\x08\x12\t\n\x01n\x18\x0f \x01(\r\x12\x15\n\x08logprobs\x18\x16 \x01(\x05H\x03\x88\x01\x01\x12\x1c\n\x0fprompt_logprobs\x18\x17 \x01(\x05H\x04\x88\x01\x01\x12\x11\n\x04seed\x18\x18 \x01(\x05H\x05\x88\x01\x01\x12\"\n\x1ainclude_stop_str_in_output\x18\x19 \x01(\x08\x12\x43\n\nlogit_bias\x18\x1a \x03(\x0b\x32/.vllm.grpc.engine.SamplingParams.LogitBiasEntry\x12#\n\x16truncate_prompt_tokens\x18\x1b \x01(\x05H\x06\x88\x01\x01\x12\x15\n\x0bjson_schema\x18\x10 \x01(\tH\x00\x12\x0f\n\x05regex\x18\x11 \x01(\tH\x00\x12\x11\n\x07grammar\x18\x12 \x01(\tH\x00\x12\x18\n\x0estructural_tag\x18\x13 \x01(\tH\x00\x12\x15\n\x0bjson_object\x18\x14 \x01(\x08H\x00\x12\x34\n\x06\x63hoice\x18\x15 \x01(\x0b\x32\".vllm.grpc.engine.ChoiceConstraintH\x00\x1a\x30\n\x0eLogitBiasEntry\x12\x0b\n\x03key\x18\x01 \x01(\x05\x12\r\n\x05value\x18\x02 \x01(\x02:\x02\x38\x01\x42\x0c\n\nconstraintB\x0e\n\x0c_temperatureB\r\n\x0b_max_tokensB\x0b\n\t_logprobsB\x12\n\x10_prompt_logprobsB\x07\n\x05_seedB\x19\n\x17_truncate_prompt_tokens\"#\n\x10\x43hoiceConstraint\x12\x0f\n\x07\x63hoices\x18\x01 \x03(\t\"n\n\x0eTokenizedInput\x12\x15\n\roriginal_text\x18\x01 \x01(\t\x12\x11\n\tinput_ids\x18\x02 \x03(\r\x12\x1d\n\x10input_ids_i64_le\x18\x03 \x01(\x0cH\x00\x88\x01\x01\x42\x13\n\x11_input_ids_i64_le\"8\n\nTensorData\x12\x0c\n\x04\x64\x61ta\x18\x01 \x01(\x0c\x12\r\n\x05shape\x18\x02 \x03(\r\x12\r\n\x05\x64type\x18\x03 \x01(\t\"2\n\x10PlaceholderRange\x12\x0e\n\x06offset\x18\x01 \x01(\r\x12\x0e\n\x06length\x18\x02 \x01(\r\"\xa5\x04\n\x10MultimodalInputs\x12\x32\n\x0cpixel_values\x18\x02 \x01(\x0b\x32\x1c.vllm.grpc.engine.TensorData\x12\\\n\x16model_specific_tensors\x18\x03 \x03(\x0b\x32<.vllm.grpc.engine.MultimodalInputs.ModelSpecificTensorsEntry\x12\x18\n\x0bim_token_id\x18\x04 \x01(\rH\x00\x88\x01\x01\x12;\n\x0fmm_placeholders\x18\x05 \x03(\x0b\x32\".vllm.grpc.engine.PlaceholderRange\x12\x11\n\tmm_hashes\x18\x06 \x03(\t\x12\x14\n\x0c\x62\x61tched_keys\x18\x07 \x03(\t\x12\x43\n\tflat_keys\x18\x08 \x03(\x0b\x32\x30.vllm.grpc.engine.MultimodalInputs.FlatKeysEntry\x12\x18\n\x10keep_on_cpu_keys\x18\t \x03(\t\x1aY\n\x19ModelSpecificTensorsEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12+\n\x05value\x18\x02 \x01(\x0b\x32\x1c.vllm.grpc.engine.TensorData:\x02\x38\x01\x1a/\n\rFlatKeysEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12\r\n\x05value\x18\x02 \x01(\t:\x02\x38\x01\x42\x0e\n\x0c_im_token_idJ\x04\x08\x01\x10\x02\"\xcf\x03\n\x0fGenerateRequest\x12\x38\n\x0b\x62\x65\x61m_search\x18\x08 \x01(\x0b\x32#.vllm.grpc.engine.BeamSearchOptions\x12\x14\n\x07trie_id\x18\t \x01(\rH\x01\x88\x01\x01\x12!\n\x14\x65xcluded_sids_i32_le\x18\x64 \x01(\x0cH\x02\x88\x01\x01\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\x35\n\ttokenized\x18\x02 \x01(\x0b\x32 .vllm.grpc.engine.TokenizedInputH\x00\x12\x0e\n\x04text\x18\x03 \x01(\tH\x00\x12\x39\n\x0fsampling_params\x18\x04 \x01(\x0b\x32 .vllm.grpc.engine.SamplingParams\x12\x0e\n\x06stream\x18\x05 \x01(\x08\x12>\n\x12kv_transfer_params\x18\x06 \x01(\x0b\x32\".vllm.grpc.engine.KvTransferParams\x12\x35\n\tmm_inputs\x18\x07 \x01(\x0b\x32\".vllm.grpc.engine.MultimodalInputsB\x07\n\x05inputB\n\n\x08_trie_idB\x17\n\x15_excluded_sids_i32_le\"<\n\x10KvTransferParams\x12\x13\n\x0bremote_host\x18\x01 \x01(\t\x12\x13\n\x0bremote_port\x18\x02 \x01(\r\"p\n\x0eOutputLogProbs\x12\x16\n\x0etoken_logprobs\x18\x01 \x03(\x02\x12\x11\n\ttoken_ids\x18\x02 \x03(\r\x12\x33\n\x0ctop_logprobs\x18\x03 \x03(\x0b\x32\x1d.vllm.grpc.engine.TopLogProbs\"\x94\x01\n\rInputLogProbs\x12;\n\x0etoken_logprobs\x18\x01 \x03(\x0b\x32#.vllm.grpc.engine.InputTokenLogProb\x12\x11\n\ttoken_ids\x18\x02 \x03(\r\x12\x33\n\x0ctop_logprobs\x18\x03 \x03(\x0b\x32\x1d.vllm.grpc.engine.TopLogProbs\"1\n\x11InputTokenLogProb\x12\x12\n\x05value\x18\x01 \x01(\x02H\x00\x88\x01\x01\x42\x08\n\x06_value\"0\n\x0bTopLogProbs\x12\x0e\n\x06values\x18\x01 \x03(\x02\x12\x11\n\ttoken_ids\x18\x02 \x03(\r\"\x8e\x01\n\x10GenerateResponse\x12\x36\n\x05\x63hunk\x18\x01 \x01(\x0b\x32%.vllm.grpc.engine.GenerateStreamChunkH\x00\x12\x36\n\x08\x63omplete\x18\x02 \x01(\x0b\x32\".vllm.grpc.engine.GenerateCompleteH\x00\x42\n\n\x08response\"\xf4\x01\n\x13GenerateStreamChunk\x12\x11\n\ttoken_ids\x18\x01 \x03(\r\x12\x15\n\rprompt_tokens\x18\x02 \x01(\r\x12\x19\n\x11\x63ompletion_tokens\x18\x03 \x01(\r\x12\x15\n\rcached_tokens\x18\x04 \x01(\r\x12\x39\n\x0foutput_logprobs\x18\x05 \x01(\x0b\x32 .vllm.grpc.engine.OutputLogProbs\x12\x37\n\x0einput_logprobs\x18\x06 \x01(\x0b\x32\x1f.vllm.grpc.engine.InputLogProbs\x12\r\n\x05index\x18\x07 \x01(\r\"\xe6\x03\n\x10GenerateComplete\x12\x1f\n\x12\x63umulative_logprob\x18\x0c \x01(\x01H\x01\x88\x01\x01\x12\x1b\n\x13parent_beam_indices\x18\r \x03(\r\x12\x12\n\noutput_ids\x18\x01 \x03(\r\x12\x15\n\rfinish_reason\x18\x02 \x01(\t\x12\x15\n\rprompt_tokens\x18\x03 \x01(\r\x12\x19\n\x11\x63ompletion_tokens\x18\x04 \x01(\r\x12\x15\n\rcached_tokens\x18\x05 \x01(\r\x12\x39\n\x0foutput_logprobs\x18\x06 \x01(\x0b\x32 .vllm.grpc.engine.OutputLogProbs\x12\x37\n\x0einput_logprobs\x18\x07 \x01(\x0b\x32\x1f.vllm.grpc.engine.InputLogProbs\x12\r\n\x05index\x18\x08 \x01(\r\x12>\n\x12kv_transfer_params\x18\t \x01(\x0b\x32\".vllm.grpc.engine.KvTransferParams\x12\x1a\n\x10matched_token_id\x18\n \x01(\rH\x00\x12\x1a\n\x10matched_stop_str\x18\x0b \x01(\tH\x00\x42\x0e\n\x0cmatched_stopB\x15\n\x13_cumulative_logprob\"W\n\x0c\x45mbedRequest\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\x33\n\ttokenized\x18\x02 \x01(\x0b\x32 .vllm.grpc.engine.TokenizedInput\"P\n\rEmbedResponse\x12\x11\n\tembedding\x18\x01 \x03(\x02\x12\x15\n\rprompt_tokens\x18\x02 \x01(\r\x12\x15\n\rembedding_dim\x18\x03 \x01(\r\"\x14\n\x12HealthCheckRequest\"7\n\x13HealthCheckResponse\x12\x0f\n\x07healthy\x18\x01 \x01(\x08\x12\x0f\n\x07message\x18\x02 \x01(\t\"#\n\x0c\x41\x62ortRequest\x12\x13\n\x0brequest_ids\x18\x01 \x03(\t\"\x0f\n\rAbortResponse\"\x15\n\x13GetModelInfoRequest\"\xc6\x02\n\x14GetModelInfoResponse\x12\x12\n\nmodel_path\x18\x01 \x01(\t\x12\x15\n\ris_generation\x18\x02 \x01(\x08\x12\x1a\n\x12max_context_length\x18\x03 \x01(\r\x12\x12\n\nvocab_size\x18\x04 \x01(\r\x12\x17\n\x0fsupports_vision\x18\x05 \x01(\x08\x12\x19\n\x11served_model_name\x18\x06 \x01(\t\x12\x16\n\x0etokenizer_path\x18\x07 \x01(\t\x12\x12\n\nmodel_type\x18\x08 \x01(\t\x12\x15\n\rarchitectures\x18\t \x03(\t\x12\x15\n\reos_token_ids\x18\n \x03(\x05\x12\x14\n\x0cpad_token_id\x18\x0b \x01(\x05\x12\x14\n\x0c\x62os_token_id\x18\x0c \x01(\x05\x12\x19\n\x11max_req_input_len\x18\r \x01(\x05\"\x16\n\x14GetServerInfoRequest\"\xb7\x01\n\x15GetServerInfoResponse\x12\x17\n\x0f\x61\x63tive_requests\x18\x01 \x01(\r\x12\x11\n\tis_paused\x18\x02 \x01(\x08\x12\x1e\n\x16last_receive_timestamp\x18\x03 \x01(\x01\x12\x16\n\x0euptime_seconds\x18\x04 \x01(\x01\x12\x13\n\x0bserver_type\x18\x05 \x01(\t\x12\x14\n\x0ckv_connector\x18\x06 \x01(\t\x12\x0f\n\x07kv_role\x18\x07 \x01(\t\"\xe5\x01\n\x11\x42\x65\x61mSearchOptions\x12\x12\n\nbeam_width\x18\x01 \x01(\r\x12\x19\n\x0cresult_width\x18\x02 \x01(\rH\x00\x88\x01\x01\x12\x1b\n\x13\x64ynamic_beam_widths\x18\x03 \x03(\r\x12\x1b\n\x0elength_penalty\x18\x04 \x01(\x01H\x01\x88\x01\x01\x12\x1e\n\x16\x63onstraint_resource_id\x18\x05 \x01(\t\x12#\n\x1binclude_parent_beam_indices\x18\x06 \x01(\x08\x42\x0f\n\r_result_widthB\x11\n\x0f_length_penalty\"y\n\x14\x42\x61tchGenerateRequest\x12\x10\n\x08\x62\x61tch_id\x18\x01 \x01(\t\x12\x33\n\x08requests\x18\x02 \x03(\x0b\x32!.vllm.grpc.engine.GenerateRequest\x12\x1a\n\x12\x62inary_beam_output\x18\x03 \x01(\x08\"\xcf\x01\n\x11\x42\x61tchGenerateItem\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\x35\n\tresponses\x18\x02 \x03(\x0b\x32\".vllm.grpc.engine.GenerateResponse\x12\x30\n\x05\x62\x65\x61ms\x18\x03 \x01(\x0b\x32!.vllm.grpc.engine.BeamBatchOutput\x12=\n\x0c\x62inary_beams\x18\x04 \x01(\x0b\x32\'.vllm.grpc.engine.BinaryBeamBatchOutput\"\xf7\x01\n\x15\x42inaryBeamBatchOutput\x12\r\n\x05\x63ount\x18\x01 \x01(\r\x12\r\n\x05steps\x18\x02 \x01(\r\x12\x19\n\x11output_ids_i32_le\x18\x03 \x01(\x0c\x12\'\n\x1a\x63umulative_logprobs_f32_le\x18\x04 \x01(\x0cH\x00\x88\x01\x01\x12\'\n\x1aparent_beam_indices_i32_le\x18\x05 \x01(\x0cH\x01\x88\x01\x01\x12\x15\n\rprompt_tokens\x18\x06 \x01(\rB\x1d\n\x1b_cumulative_logprobs_f32_leB\x1d\n\x1b_parent_beam_indices_i32_le\"\xf6\x01\n\x0f\x42\x65\x61mBatchOutput\x12\x12\n\noutput_ids\x18\x01 \x03(\r\x12\x16\n\x0eoutput_offsets\x18\x02 \x03(\r\x12\x1b\n\x13\x63umulative_logprobs\x18\x03 \x03(\x01\x12\x1e\n\x16has_cumulative_logprob\x18\x04 \x03(\x08\x12\x16\n\x0e\x66inish_reasons\x18\x05 \x03(\t\x12\x15\n\rprompt_tokens\x18\x06 \x01(\r\x12\x1b\n\x13parent_beam_indices\x18\x07 \x03(\r\x12\x16\n\x0eparent_offsets\x18\x08 \x03(\r\x12\x16\n\x0estop_token_ids\x18\t \x03(\x03\"]\n\x15\x42\x61tchGenerateResponse\x12\x10\n\x08\x62\x61tch_id\x18\x01 \x01(\t\x12\x32\n\x05items\x18\x02 \x03(\x0b\x32#.vllm.grpc.engine.BatchGenerateItem2\xb1\x06\n\nVllmEngine\x12`\n\rGenerateBatch\x12&.vllm.grpc.engine.BatchGenerateRequest\x1a\'.vllm.grpc.engine.BatchGenerateResponse\x12S\n\x08Generate\x12!.vllm.grpc.engine.GenerateRequest\x1a\".vllm.grpc.engine.GenerateResponse0\x01\x12H\n\x05\x45mbed\x12\x1e.vllm.grpc.engine.EmbedRequest\x1a\x1f.vllm.grpc.engine.EmbedResponse\x12Z\n\x0bHealthCheck\x12$.vllm.grpc.engine.HealthCheckRequest\x1a%.vllm.grpc.engine.HealthCheckResponse\x12H\n\x05\x41\x62ort\x12\x1e.vllm.grpc.engine.AbortRequest\x1a\x1f.vllm.grpc.engine.AbortResponse\x12]\n\x0cGetModelInfo\x12%.vllm.grpc.engine.GetModelInfoRequest\x1a&.vllm.grpc.engine.GetModelInfoResponse\x12`\n\rGetServerInfo\x12&.vllm.grpc.engine.GetServerInfoRequest\x1a\'.vllm.grpc.engine.GetServerInfoResponse\x12Z\n\x0cGetTokenizer\x12$.smg.grpc.common.GetTokenizerRequest\x1a\".smg.grpc.common.GetTokenizerChunk0\x01\x12_\n\x11SubscribeKvEvents\x12).smg.grpc.common.SubscribeKvEventsRequest\x1a\x1d.smg.grpc.common.KvEventBatch0\x01\x62\x06proto3')
+ 
+ _globals = globals()
+ _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
+@@ -63,55 +63,55 @@ if not _descriptor._USE_C_DESCRIPTORS:
+   _globals['_MULTIMODALINPUTS_FLATKEYSENTRY']._serialized_start=1686
+   _globals['_MULTIMODALINPUTS_FLATKEYSENTRY']._serialized_end=1733
+   _globals['_GENERATEREQUEST']._serialized_start=1758
+-  _globals['_GENERATEREQUEST']._serialized_end=2161
+-  _globals['_KVTRANSFERPARAMS']._serialized_start=2163
+-  _globals['_KVTRANSFERPARAMS']._serialized_end=2223
+-  _globals['_OUTPUTLOGPROBS']._serialized_start=2225
+-  _globals['_OUTPUTLOGPROBS']._serialized_end=2337
+-  _globals['_INPUTLOGPROBS']._serialized_start=2340
+-  _globals['_INPUTLOGPROBS']._serialized_end=2488
+-  _globals['_INPUTTOKENLOGPROB']._serialized_start=2490
+-  _globals['_INPUTTOKENLOGPROB']._serialized_end=2539
+-  _globals['_TOPLOGPROBS']._serialized_start=2541
+-  _globals['_TOPLOGPROBS']._serialized_end=2589
+-  _globals['_GENERATERESPONSE']._serialized_start=2592
+-  _globals['_GENERATERESPONSE']._serialized_end=2734
+-  _globals['_GENERATESTREAMCHUNK']._serialized_start=2737
+-  _globals['_GENERATESTREAMCHUNK']._serialized_end=2981
+-  _globals['_GENERATECOMPLETE']._serialized_start=2984
+-  _globals['_GENERATECOMPLETE']._serialized_end=3470
+-  _globals['_EMBEDREQUEST']._serialized_start=3472
+-  _globals['_EMBEDREQUEST']._serialized_end=3559
+-  _globals['_EMBEDRESPONSE']._serialized_start=3561
+-  _globals['_EMBEDRESPONSE']._serialized_end=3641
+-  _globals['_HEALTHCHECKREQUEST']._serialized_start=3643
+-  _globals['_HEALTHCHECKREQUEST']._serialized_end=3663
+-  _globals['_HEALTHCHECKRESPONSE']._serialized_start=3665
+-  _globals['_HEALTHCHECKRESPONSE']._serialized_end=3720
+-  _globals['_ABORTREQUEST']._serialized_start=3722
+-  _globals['_ABORTREQUEST']._serialized_end=3757
+-  _globals['_ABORTRESPONSE']._serialized_start=3759
+-  _globals['_ABORTRESPONSE']._serialized_end=3774
+-  _globals['_GETMODELINFOREQUEST']._serialized_start=3776
+-  _globals['_GETMODELINFOREQUEST']._serialized_end=3797
+-  _globals['_GETMODELINFORESPONSE']._serialized_start=3800
+-  _globals['_GETMODELINFORESPONSE']._serialized_end=4126
+-  _globals['_GETSERVERINFOREQUEST']._serialized_start=4128
+-  _globals['_GETSERVERINFOREQUEST']._serialized_end=4150
+-  _globals['_GETSERVERINFORESPONSE']._serialized_start=4153
+-  _globals['_GETSERVERINFORESPONSE']._serialized_end=4336
+-  _globals['_BEAMSEARCHOPTIONS']._serialized_start=4339
+-  _globals['_BEAMSEARCHOPTIONS']._serialized_end=4568
+-  _globals['_BATCHGENERATEREQUEST']._serialized_start=4570
+-  _globals['_BATCHGENERATEREQUEST']._serialized_end=4691
+-  _globals['_BATCHGENERATEITEM']._serialized_start=4694
+-  _globals['_BATCHGENERATEITEM']._serialized_end=4901
+-  _globals['_BINARYBEAMBATCHOUTPUT']._serialized_start=4904
+-  _globals['_BINARYBEAMBATCHOUTPUT']._serialized_end=5151
+-  _globals['_BEAMBATCHOUTPUT']._serialized_start=5154
+-  _globals['_BEAMBATCHOUTPUT']._serialized_end=5400
+-  _globals['_BATCHGENERATERESPONSE']._serialized_start=5402
+-  _globals['_BATCHGENERATERESPONSE']._serialized_end=5495
+-  _globals['_VLLMENGINE']._serialized_start=5498
+-  _globals['_VLLMENGINE']._serialized_end=6315
++  _globals['_GENERATEREQUEST']._serialized_end=2221
++  _globals['_KVTRANSFERPARAMS']._serialized_start=2223
++  _globals['_KVTRANSFERPARAMS']._serialized_end=2283
++  _globals['_OUTPUTLOGPROBS']._serialized_start=2285
++  _globals['_OUTPUTLOGPROBS']._serialized_end=2397
++  _globals['_INPUTLOGPROBS']._serialized_start=2400
++  _globals['_INPUTLOGPROBS']._serialized_end=2548
++  _globals['_INPUTTOKENLOGPROB']._serialized_start=2550
++  _globals['_INPUTTOKENLOGPROB']._serialized_end=2599
++  _globals['_TOPLOGPROBS']._serialized_start=2601
++  _globals['_TOPLOGPROBS']._serialized_end=2649
++  _globals['_GENERATERESPONSE']._serialized_start=2652
++  _globals['_GENERATERESPONSE']._serialized_end=2794
++  _globals['_GENERATESTREAMCHUNK']._serialized_start=2797
++  _globals['_GENERATESTREAMCHUNK']._serialized_end=3041
++  _globals['_GENERATECOMPLETE']._serialized_start=3044
++  _globals['_GENERATECOMPLETE']._serialized_end=3530
++  _globals['_EMBEDREQUEST']._serialized_start=3532
++  _globals['_EMBEDREQUEST']._serialized_end=3619
++  _globals['_EMBEDRESPONSE']._serialized_start=3621
++  _globals['_EMBEDRESPONSE']._serialized_end=3701
++  _globals['_HEALTHCHECKREQUEST']._serialized_start=3703
++  _globals['_HEALTHCHECKREQUEST']._serialized_end=3723
++  _globals['_HEALTHCHECKRESPONSE']._serialized_start=3725
++  _globals['_HEALTHCHECKRESPONSE']._serialized_end=3780
++  _globals['_ABORTREQUEST']._serialized_start=3782
++  _globals['_ABORTREQUEST']._serialized_end=3817
++  _globals['_ABORTRESPONSE']._serialized_start=3819
++  _globals['_ABORTRESPONSE']._serialized_end=3834
++  _globals['_GETMODELINFOREQUEST']._serialized_start=3836
++  _globals['_GETMODELINFOREQUEST']._serialized_end=3857
++  _globals['_GETMODELINFORESPONSE']._serialized_start=3860
++  _globals['_GETMODELINFORESPONSE']._serialized_end=4186
++  _globals['_GETSERVERINFOREQUEST']._serialized_start=4188
++  _globals['_GETSERVERINFOREQUEST']._serialized_end=4210
++  _globals['_GETSERVERINFORESPONSE']._serialized_start=4213
++  _globals['_GETSERVERINFORESPONSE']._serialized_end=4396
++  _globals['_BEAMSEARCHOPTIONS']._serialized_start=4399
++  _globals['_BEAMSEARCHOPTIONS']._serialized_end=4628
++  _globals['_BATCHGENERATEREQUEST']._serialized_start=4630
++  _globals['_BATCHGENERATEREQUEST']._serialized_end=4751
++  _globals['_BATCHGENERATEITEM']._serialized_start=4754
++  _globals['_BATCHGENERATEITEM']._serialized_end=4961
++  _globals['_BINARYBEAMBATCHOUTPUT']._serialized_start=4964
++  _globals['_BINARYBEAMBATCHOUTPUT']._serialized_end=5211
++  _globals['_BEAMBATCHOUTPUT']._serialized_start=5214
++  _globals['_BEAMBATCHOUTPUT']._serialized_end=5460
++  _globals['_BATCHGENERATERESPONSE']._serialized_start=5462
++  _globals['_BATCHGENERATERESPONSE']._serialized_end=5555
++  _globals['_VLLMENGINE']._serialized_start=5558
++  _globals['_VLLMENGINE']._serialized_end=6375
+ # @@protoc_insertion_point(module_scope)
+diff --git a/vllm_gr/entrypoints/grpc/proto/vllm_engine.proto b/vllm_gr/entrypoints/grpc/proto/vllm_engine.proto
+index 5c43bf12fbc406bf6688a29f76041c4123c5e264..926d4ae5b65d303973110d73426919e4a2828853 100644
+--- a/vllm_gr/entrypoints/grpc/proto/vllm_engine.proto
++++ b/vllm_gr/entrypoints/grpc/proto/vllm_engine.proto
+@@ -13,6 +13,8 @@ package vllm.grpc.engine;
+ // - TokenizedInput.input_ids_i64_le = 3: optional binary int64 prompt.
+ // - GenerateRequest.beam_search = 8: GR beam parameters.
+ // - GenerateRequest.trie_id = 9: optional per-input Trie selector.
++// - GenerateRequest.excluded_sids_i32_le = 100: optional per-input SIDs to keep
++//   out of the results.
+ // - GenerateComplete.cumulative_logprob = 12, parent_beam_indices = 13.
+ // - VllmEngine.GenerateBatch and BeamSearchOptions, BatchGenerateRequest,
+ //   BatchGenerateItem, BeamBatchOutput, BatchGenerateResponse messages.
+@@ -178,6 +180,12 @@ message GenerateRequest {
+   // Each GenerateBatch member can select a different Trie. Multi-Trie execution
+   // currently requires CUDA; IDs are validated against the loaded resources.
+   optional uint32 trie_id = 9;
++  // SIDs this input must not return, as contiguous little-endian int32 values:
++  // three token IDs per SID, with no header or count. The SIDs may repeat and need
++  // no sorting. Byte length must be divisible by 12; absent or empty means no
++  // exclusions. Each GenerateBatch member can carry its own list. The number stays
++  // clear of 8 to 14, which later smg schemas use for other fields.
++  optional bytes excluded_sids_i32_le = 100;
+   string request_id = 1;
+ 
+   // Prompt input
+diff --git a/vllm_gr/entrypoints/grpc/serving.py b/vllm_gr/entrypoints/grpc/serving.py
+index 89db13c5c3048bc6950e5cc8d802471098b1daa6..539133ee9bc152becd92d4396b90d7bdbb4e940a 100644
+--- a/vllm_gr/entrypoints/grpc/serving.py
++++ b/vllm_gr/entrypoints/grpc/serving.py
+@@ -20,6 +20,7 @@ from vllm.sampling_params import RequestOutputKind
+ 
+ from vllm_gr.config import GRConfig
+ from vllm_gr.entrypoints.beam_search.client import AsyncBeamSearchClient
++from vllm_gr.entrypoints.beam_search.input_processor import normalize_excluded_sids
+ from vllm_gr.entrypoints.beam_search.request_params import apply_beam_request_defaults
+ from vllm_gr.sampling_params import BeamSearchParams
+ from vllm_gr.v1.beam.admission import (
+@@ -30,6 +31,7 @@ from vllm_gr.v1.beam.admission import (
+ from vllm_gr.v1.beam.batch_contracts import (
+     ADMISSION_REJECTED_CODE,
+     BEAM_BATCH_PROTOCOL_VERSION,
++    EMPTIED_PROMPT_CODE,
+     PREFILL_BUDGET_EXCEEDED_CODE,
+     BeamBatchItem,
+     BeamBatchParams,
+@@ -75,6 +77,23 @@ class BeamVllmEngineServicer(VllmEngineServicer):
+             tokens = np.asarray(tokenized.input_ids, dtype=np.int64)
+         return tokens
+ 
++    def decode_excluded_sids(self, message, index, config):
++        """Read one prompt's SIDs, then check them the way HTTP and offline requests are."""
++        raw = message.excluded_sids_i32_le
++        if not raw:
++            return None
++        if len(raw) % 12:
++            raise ValueError(
++                f"excluded_sids_i32_le of prompt {index} has {len(raw)} bytes; "
++                "each SID needs 12 (three int32 tokens)"
++            )
++        return normalize_excluded_sids(
++            np.frombuffer(raw, dtype="<i4").reshape(-1, 3),
++            prompt_index=index,
++            supported=config is not None and beam_limits(config).supports_sid_exclusions,
++            vocab_size=self.engine.model_config.get_vocab_size(),
++        )
++
+     def build_batch(self, messages):
+         if not messages:
+             raise ValueError("requests must not be empty")
+@@ -189,6 +208,7 @@ class BeamVllmEngineServicer(VllmEngineServicer):
+                 BeamBatchItem(
+                     item_index=index,
+                     trie_id=message.trie_id,
++                    excluded_sids=self.decode_excluded_sids(message, index, config),
+                     request=BeamEngineCoreRequest(
+                         request_id=batch_id if index == 0 else f"{batch_id}-{index}",
+                         external_req_id=identity,
+@@ -332,6 +352,7 @@ class BeamVllmEngineServicer(VllmEngineServicer):
+             if result.failure is not None:
+                 status = {
+                     ADMISSION_REJECTED_CODE: grpc.StatusCode.INVALID_ARGUMENT,
++                    EMPTIED_PROMPT_CODE: grpc.StatusCode.INVALID_ARGUMENT,
+                     PREFILL_BUDGET_EXCEEDED_CODE: grpc.StatusCode.INVALID_ARGUMENT,
+                     "engine_paused": grpc.StatusCode.UNAVAILABLE,
+                 }.get(result.failure.code, grpc.StatusCode.INTERNAL)
