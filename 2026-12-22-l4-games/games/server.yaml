@@ -1,0 +1,36 @@
+model: WORK/model
+gr:
+  beam_graph_enabled: true
+  beam_batch_sizes:
+  - 1
+  worker_decision: true
+  beam_width:
+  - 50
+  - 50
+  - 50
+  candidate_width:
+  - 50
+  - 50
+  - 50
+  max_decode_steps: 3
+  constraint_mode: table
+  constraint_table:
+    path: WORK/constraint_table.safetensors
+    format: constraint_table_v1
+    backend: cuda
+    max_top_k: 50
+    digests:
+      artifact: sha256:d5bc30229ffe751f9ad0d7a8e8ce11d1d37ed4467e1b0b576f19b9d2783ab67e
+      tokenizer: sha256:26592c24836fa88b7dffa83d0e7136df88c4b128b4fc12a0a1430ea3b9b5fc4e
+attention_config:
+  backend: CUSTOM
+async_scheduling: true
+enable_prefix_caching: true
+enable_chunked_prefill: false
+max_model_len: 1024
+max_num_batched_tokens: 1024
+max_num_seqs: 50
+max_logprobs: 50
+gpu_memory_utilization: 0.9
+enforce_eager: false
+seed: 0

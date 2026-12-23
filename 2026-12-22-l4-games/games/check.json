@@ -1,0 +1,12 @@
+{
+ "rows": 400,
+ "same prompt": 400,
+ "answers that are no product": 0,
+ "top 10 shared with Transformers, mean of 10": 9.4,
+ "same first product": 366,
+ "next purchase in the top 10, vLLM-GR": 21,
+ "the same, Transformers": 21,
+ "ms per request, median": 204.3,
+ "ms p95": 241.1,
+ "pass": true
+}

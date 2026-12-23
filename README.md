@@ -35,6 +35,10 @@ The run with seen items excluded, over gRPC and with refused and longest lists o
 Checks of the recommendation demo on an NVIDIA L4 with vLLM 0.36.0rc0 (December 22, 2026), its
 answers against the recipe's and its speed, are in [`2026-12-22-l4-demo/`](2026-12-22-l4-demo/README.md).
 
+Checks of the demo's second model, Eugene Yan's Semantic ID Qwen3 8B for video games, on an NVIDIA L4
+with vLLM 0.36.0rc0 (December 22, 2026), its answers against Transformers and its speed, are in
+[`2026-12-22-l4-games/`](2026-12-22-l4-games/README.md).
+
 ## Setup
 
 - Hardware: one NVIDIA A100-SXM4-40GB on Google Colab, driver 580.82.07, CUDA 13.0
