@@ -1,0 +1,32 @@
+{
+ "store": "Office Products",
+ "rows": 200,
+ "bars": {
+  "table": {
+   "same 50 in the same order as run.py": 200,
+   "same prompt": 200,
+   "answers outside the catalog": 0
+  },
+  "none": {
+   "same 50 in the same order as run.py": 200,
+   "same prompt": 200,
+   "answers outside the catalog": 8308
+  }
+ },
+ "reported": {
+  "table": {
+   "top 10 equal to the published run": 72,
+   "share of top 10 not products": 0.0,
+   "ms per request, web endpoint, median": 46.7,
+   "ms p95": 48.0
+  },
+  "none": {
+   "top 10 equal to the published run": 48,
+   "share of top 10 not products": 0.7805,
+   "ms per request, web endpoint, median": 53.3,
+   "ms p95": 54.6
+  },
+  "swapping the first two neighbours that differ changes the top 10": "186 of 186"
+ },
+ "pass": true
+}

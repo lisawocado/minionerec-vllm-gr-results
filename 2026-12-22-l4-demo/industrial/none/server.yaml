@@ -1,0 +1,28 @@
+model: /home/ray/prd2-demo-runs/industrial/work200/model
+gr:
+  beam_graph_enabled: true
+  beam_batch_sizes:
+  - 1
+  worker_decision: true
+  beam_width:
+  - 50
+  - 50
+  - 50
+  candidate_width:
+  - 50
+  - 50
+  - 50
+  max_decode_steps: 3
+  constraint_mode: none
+attention_config:
+  backend: CUSTOM
+async_scheduling: true
+enable_prefix_caching: true
+enable_chunked_prefill: false
+max_model_len: 1024
+max_num_batched_tokens: 1024
+max_num_seqs: 50
+max_logprobs: 50
+gpu_memory_utilization: 0.4
+enforce_eager: false
+seed: 0

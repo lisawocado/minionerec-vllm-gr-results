@@ -1,0 +1,8 @@
+{
+ "clicks": 54,
+ "click to new list, median ms": 65.2,
+ "p95 ms": 65.9,
+ "slowest ms": 71.4,
+ "errors in the browser": [],
+ "pass": true
+}
